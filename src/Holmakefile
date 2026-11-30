@@ -1,0 +1,2 @@
+HOLHEAP = $(CAKEMLDIR)/cv_translator/cake_compile_heap
+INCLUDES = $(CAKEMLDIR)/pancake $(CAKEMLDIR)/pancake/semantics $(CAKEMLDIR)/pancake/proofs $(CAKEMLDIR)/cv_translator $(CAKEMLDIR)/compiler/backend $(CAKEMLDIR)/compiler/backend/arm8 $(CAKEMLDIR)/compiler/backend/arm8/proofs $(CAKEMLDIR)/compiler/backend/proofs $(CAKEMLDIR)/compiler/backend/semantics $(CAKEMLDIR)/compiler/encoders/asm $(CAKEMLDIR)/misc $(CAKEMLDIR)/semantics/ffi

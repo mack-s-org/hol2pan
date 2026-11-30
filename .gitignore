@@ -1,0 +1,20 @@
+# Build artifacts and Poly/ML heaps (never commit)
+*.heap
+*.dumpedheap
+*.heap.meta
+*.uo
+*.ui
+*Theory.dat
+*Theory.sml
+*Theory.sig
+.hol/
+build/
+__pycache__/
+*.pyc
+.pytest_cache/
+
+# Interactive scratch scripts
+dbg_*.sml
+test_*.sml
+*.tmp
+*.log
