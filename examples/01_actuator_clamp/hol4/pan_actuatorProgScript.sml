@@ -83,11 +83,11 @@ Proof
   >- (
     simp [actuator_pan_code_wf, actuator_st_sh_def, actuator_init_exp_def, actuator_init_def,
           Abbr `to_st`, Abbr `s_init`, Abbr `s0`, pan_init_state_def, FLOOKUP_UPDATE,
-          no_named_def, shape_of_simps, panSemTheory.eval_def, OPT_MMAP_def,
+          no_named_def, shape_of_simps, panSemTheory.shape_of_def, panSemTheory.eval_def, OPT_MMAP_def,
           integer_wordTheory.i2w_pos, w64_v_def, pan_slot_buf_mem_ok]
     \\ rpt strip_tac
     \\ qspecl_then [`x`, `f`, `st`] mp_tac actuator_step_pan_wcet
-    \\ simp [])
+    \\ simp [w64_v_def, pan_frame64_v_def])
   \\ strip_tac
   \\ qexists_tac `evs` \\ simp []
 QED

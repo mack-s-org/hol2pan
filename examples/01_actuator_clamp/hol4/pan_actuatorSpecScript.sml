@@ -5,9 +5,9 @@
 *)
 Theory pan_actuatorSpec
 Ancestors
-  panFrameSpec words arithmetic list
+  panFrameSpec words integer_word arithmetic list
 Libs
-  preamble blastLib
+  preamble intLib
 
 Datatype:
   actuator_st = <|
@@ -40,7 +40,7 @@ Definition actuator_step_def:
                     else if req.w3 ≠ 0w then 1w else 0w in
     let pos_fault = if req.w2 < -10000w then 1w
                     else if req.w2 > 10000w then 1w else 0w in
-    let wd_fault  = if req.w6 = 0w then 1w else 0w in
+    let wd_fault  = if req.w6 = 0w then (1w:word64) else 0w in
     let safe_stop = if estop_now ≠ 0w then 1w
                     else if pos_fault ≠ 0w then 1w
                     else if wd_fault ≠ 0w then 1w else 0w in
@@ -91,7 +91,8 @@ Theorem actuator_estop_zero_energy:
     (SND (actuator_step st req)).w0 = 0w ∧
     (SND (actuator_step st req)).w1 = 0w
 Proof
-  rw [actuator_step_def]
+  rpt gen_tac \\ strip_tac \\ simp [actuator_step_def]
+  \\ rpt (IF_CASES_TAC \\ fs [])
 QED
 
 Theorem actuator_estop_monotonic:
@@ -101,13 +102,87 @@ Proof
   rw [actuator_step_def]
 QED
 
+Theorem w2i_cap_bounds[local]:
+  ∀(w:word64) (m:num).
+    m ≤ 10000 ∧ w ≤₊ n2w m ⇒
+    0 ≤ w2i w ∧ w2i w ≤ &m ∧ w2i (-1w * w) = -(w2i w)
+Proof
+  rpt gen_tac \\ strip_tac
+  \\ `m < dimword (:64)` by simp [wordsTheory.dimword_def, wordsTheory.dimindex_64]
+  \\ `w2n w ≤ m` by fs [wordsTheory.WORD_LS, wordsTheory.w2n_n2w]
+  \\ `w2i w = &(w2n w)` by (
+       qspecl_then [`w2n w`] mp_tac (INST_TYPE [alpha |-> ``:64``] integer_wordTheory.w2i_n2w_pos)
+       \\ simp [wordsTheory.INT_MIN_def, wordsTheory.dimindex_64])
+  \\ `-1w * w = i2w (0 - &(w2n w))` by (
+       `0w - w = i2w (w2i (0w:word64) - w2i w)` by REWRITE_TAC [integer_wordTheory.word_sub_i2w]
+       \\ fs [integer_wordTheory.word_0_w2i])
+  \\ `w2i (-1w * w) = -(w2i w)` by (
+       pop_assum SUBST1_TAC \\ simp []
+       \\ irule integer_wordTheory.w2i_i2w
+       \\ simp [integer_wordTheory.INT_MIN_def, integer_wordTheory.INT_MAX_def,
+                wordsTheory.INT_MIN_def, wordsTheory.dimindex_64]
+       \\ intLib.ARITH_TAC)
+  \\ intLib.ARITH_TAC
+QED
+
+Theorem w2i_consts[local]:
+  w2i (0w:word64) = 0 ∧
+  w2i (50w:word64) = 50 ∧
+  w2i (0xFFFFFFFFFFFFFFCEw:word64) = -50 ∧
+  w2i (500w:word64) = 500 ∧
+  w2i (-500w:word64) = -500 ∧
+  w2i (0xFFFFFFFFFFFFFE0Cw:word64) = -500 ∧
+  w2i (2000w:word64) = 2000 ∧
+  w2i (-2000w:word64) = -2000 ∧
+  w2i (0xFFFFFFFFFFFFF830w:word64) = -2000 ∧
+  w2i (10000w:word64) = 10000 ∧
+  w2i (-10000w:word64) = -10000 ∧
+  w2i (0xFFFFFFFFFFFFD8F0w:word64) = -10000
+Proof
+  EVAL_TAC
+QED
+
+Theorem w2i_slew_bounds[local]:
+  ∀v:word64.
+    -2000w ≤ v ∧ v ≤ 2000w ⇒
+    w2i (v + 50w) = w2i v + 50 ∧ w2i (v + 0xFFFFFFFFFFFFFFCEw) = w2i v - 50
+Proof
+  rpt gen_tac \\ strip_tac
+  \\ fs [integer_wordTheory.WORD_LEi, w2i_consts]
+  \\ conj_tac
+  >- (ONCE_REWRITE_TAC [GSYM integer_wordTheory.word_add_i2w]
+      \\ simp [w2i_consts] \\ irule integer_wordTheory.w2i_i2w
+      \\ simp [integer_wordTheory.INT_MIN_def, integer_wordTheory.INT_MAX_def,
+               wordsTheory.INT_MIN_def, wordsTheory.dimindex_64]
+      \\ intLib.ARITH_TAC)
+  \\ ONCE_REWRITE_TAC [GSYM integer_wordTheory.word_add_i2w]
+  \\ `w2i v - 50 = w2i v + -50` by intLib.ARITH_TAC
+  \\ simp [w2i_consts] \\ irule integer_wordTheory.w2i_i2w
+  \\ simp [integer_wordTheory.INT_MIN_def, integer_wordTheory.INT_MAX_def,
+           wordsTheory.INT_MIN_def, wordsTheory.dimindex_64]
+  \\ intLib.ARITH_TAC
+QED
+
 Theorem actuator_torque_envelope:
   ∀st req.
     -500w ≤ (SND (actuator_step st req)).w0 ∧
     (SND (actuator_step st req)).w0 ≤ 500w
 Proof
-  rpt gen_tac \\ Cases_on `req.w4 >₊ 500w`
-  \\ rw [actuator_step_def] \\ rpt (pop_assum mp_tac) \\ blastLib.BBLAST_TAC
+  rpt gen_tac \\ simp [actuator_step_def]
+  \\ qmatch_goalsub_abbrev_tac `if ss ≠ 0w then 0w else _`
+  \\ Cases_on `ss ≠ 0w` \\ simp [integer_wordTheory.WORD_LEi, w2i_consts]
+  \\ pop_assum kall_tac \\ qunabbrev_tac `ss`
+  \\ qabbrev_tac `tc = if req.w4 >₊ 500w then 500w else req.w4`
+  \\ `tc ≤₊ 500w` by (
+       simp [Abbr `tc`] \\ Cases_on `req.w4 >₊ 500w`
+       \\ fs [wordsTheory.WORD_LS, wordsTheory.WORD_HI] \\ decide_tac)
+  \\ `0 ≤ w2i tc ∧ w2i tc ≤ 500 ∧ w2i (-1w * tc) = -(w2i tc)` by (
+       qspecl_then [`tc`, `500`] mp_tac w2i_cap_bounds \\ simp [])
+  \\ Cases_on `req.w0 > tc` \\ simp [integer_wordTheory.WORD_LEi, w2i_consts]
+  >- intLib.ARITH_TAC
+  \\ Cases_on `req.w0 < -1w * tc` \\ simp [integer_wordTheory.WORD_LEi, w2i_consts]
+  \\ fs [integer_wordTheory.WORD_GTi, integer_wordTheory.WORD_LTi]
+  \\ intLib.ARITH_TAC
 QED
 
 Theorem actuator_vel_envelope:
@@ -115,11 +190,24 @@ Theorem actuator_vel_envelope:
     -2000w ≤ (SND (actuator_step st req)).w1 ∧
     (SND (actuator_step st req)).w1 ≤ 2000w
 Proof
-  rpt gen_tac
-  \\ Cases_on `req.w5 >₊ 2000w`
-  \\ Cases_on `req.w1 > st.prev_vel + 50w`
-  \\ Cases_on `req.w1 < st.prev_vel - 50w`
-  \\ rw [actuator_step_def] \\ rpt (pop_assum mp_tac) \\ blastLib.BBLAST_TAC
+  rpt gen_tac \\ simp [actuator_step_def]
+  \\ qmatch_goalsub_abbrev_tac `if ss ≠ 0w then 0w else _`
+  \\ Cases_on `ss ≠ 0w` \\ simp [integer_wordTheory.WORD_LEi, w2i_consts]
+  \\ pop_assum kall_tac \\ qunabbrev_tac `ss`
+  \\ qabbrev_tac `vc = if req.w5 >₊ 2000w then 2000w else req.w5`
+  \\ `vc ≤₊ 2000w` by (
+       simp [Abbr `vc`] \\ Cases_on `req.w5 >₊ 2000w`
+       \\ fs [wordsTheory.WORD_LS, wordsTheory.WORD_HI] \\ decide_tac)
+  \\ `0 ≤ w2i vc ∧ w2i vc ≤ 2000 ∧ w2i (-1w * vc) = -(w2i vc)` by (
+       qspecl_then [`vc`, `2000`] mp_tac w2i_cap_bounds \\ simp [])
+  \\ qabbrev_tac `vs = if req.w1 > st.prev_vel + 50w then st.prev_vel + 50w
+                       else if req.w1 < st.prev_vel + 0xFFFFFFFFFFFFFFCEw then st.prev_vel + 0xFFFFFFFFFFFFFFCEw
+                       else req.w1`
+  \\ Cases_on `vs > vc` \\ simp [integer_wordTheory.WORD_LEi, w2i_consts]
+  >- intLib.ARITH_TAC
+  \\ Cases_on `vs < -1w * vc` \\ simp [integer_wordTheory.WORD_LEi, w2i_consts]
+  \\ fs [integer_wordTheory.WORD_GTi, integer_wordTheory.WORD_LTi]
+  \\ intLib.ARITH_TAC
 QED
 
 Theorem actuator_vel_slew_rate:
@@ -132,8 +220,29 @@ Theorem actuator_vel_slew_rate:
     (SND (actuator_step st req)).w1 ≤ st.prev_vel + 50w
 Proof
   rpt strip_tac
-  \\ Cases_on `req.w5 >₊ 2000w`
-  \\ Cases_on `req.w1 > st.prev_vel + 50w`
-  \\ Cases_on `req.w1 < st.prev_vel - 50w`
-  \\ rw [actuator_step_def] \\ rpt (pop_assum mp_tac) \\ blastLib.BBLAST_TAC
+  \\ `¬(req.w2 < 0xFFFFFFFFFFFFD8F0w) ∧ ¬(req.w2 > 10000w)` by (
+       fs [integer_wordTheory.WORD_LEi, integer_wordTheory.WORD_LTi,
+           integer_wordTheory.WORD_GTi, w2i_consts] \\ intLib.ARITH_TAC)
+  \\ `(if req.w5 >₊ 2000w then 2000w else req.w5) = 2000w` by (
+       Cases_on `req.w5 >₊ 2000w` \\ simp []
+       \\ fs [wordsTheory.WORD_HS, wordsTheory.WORD_HI]
+       \\ `w2n req.w5 = 2000` by decide_tac
+       \\ metis_tac [wordsTheory.n2w_w2n])
+  \\ drule_all w2i_slew_bounds \\ strip_tac
+  \\ simp [actuator_step_def]
+  \\ qabbrev_tac `vs = if req.w1 > st.prev_vel + 50w then st.prev_vel + 50w
+                       else if req.w1 < st.prev_vel + 0xFFFFFFFFFFFFFFCEw then st.prev_vel + 0xFFFFFFFFFFFFFFCEw
+                       else req.w1`
+  \\ `w2i (st.prev_vel + 0xFFFFFFFFFFFFFFCEw) ≤ w2i vs ∧ w2i vs ≤ w2i (st.prev_vel + 50w)` by (
+       simp [Abbr `vs`]
+       \\ Cases_on `req.w1 > st.prev_vel + 50w` \\ simp []
+       >- intLib.ARITH_TAC
+       \\ Cases_on `req.w1 < st.prev_vel + 0xFFFFFFFFFFFFFFCEw` \\ simp []
+       \\ fs [integer_wordTheory.WORD_GTi, integer_wordTheory.WORD_LTi]
+       \\ intLib.ARITH_TAC)
+  \\ Cases_on `vs > 2000w` \\ simp [integer_wordTheory.WORD_LEi, w2i_consts]
+  >- (fs [integer_wordTheory.WORD_LEi, integer_wordTheory.WORD_GTi, w2i_consts] \\ intLib.ARITH_TAC)
+  \\ Cases_on `vs < 0xFFFFFFFFFFFFF830w` \\ simp [integer_wordTheory.WORD_LEi, w2i_consts]
+  \\ fs [integer_wordTheory.WORD_LEi, integer_wordTheory.WORD_GTi, integer_wordTheory.WORD_LTi, w2i_consts]
+  \\ intLib.ARITH_TAC
 QED

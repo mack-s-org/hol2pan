@@ -34,10 +34,10 @@ End
 Definition guardrail_step_def:
   guardrail_step (st:guardrail_st) (req:pan_frame64) : guardrail_st # pan_frame64 =
     let rem_budget = st.budget_cap - st.spent in
-    let nonce_ok   = if req.w2 >₊ st.last_nonce then 1w else 0w in
-    let cat_ok     = if (req.w1 && st.allow_mask) ≠ 0w then 1w else 0w in
-    let cap_ok     = if req.w0 ≤₊ rem_budget then 1w else 0w in
-    let is_spend   = if req.w3 = 0w then 1w else 0w in
+    let nonce_ok   = if req.w2 >₊ st.last_nonce then (1w:word64) else 0w in
+    let cat_ok     = if (req.w1 && st.allow_mask) ≠ 0w then (1w:word64) else 0w in
+    let cap_ok     = if req.w0 ≤₊ rem_budget then (1w:word64) else 0w in
+    let is_spend   = if req.w3 = 0w then (1w:word64) else 0w in
     let allow =
           if is_spend = 1w then
             if nonce_ok = 1w then
@@ -81,21 +81,24 @@ Theorem guardrail_w2n_conservation:
       w2n st.spent ≤ w2n st'.spent ∧
       st.last_nonce ≤₊ st'.last_nonce
 Proof
-  rw [guardrail_step_def, LET_THM]
-  \\ fs [wordsTheory.WORD_LS, wordsTheory.WORD_HI, wordsTheory.word_sub_def,
-         wordsTheory.word_add_n2w, wordsTheory.w2n_n2w]
-  \\ TRY (
-       `w2n (st.budget_cap - st.spent) = w2n st.budget_cap - w2n st.spent` by
-            simp [wordsTheory.word_sub_w2n, wordsTheory.WORD_LS]
-       \\ `w2n st.spent + w2n req.w0 < dimword (:64)` by (
-            `w2n st.budget_cap < dimword (:64)` by simp [wordsTheory.w2n_lt] \\ decide_tac)
-       \\ `w2n (st.spent + req.w0) = w2n st.spent + w2n req.w0` by
-            simp [wordsTheory.word_add_def, wordsTheory.w2n_n2w]
-       \\ `w2n (st.budget_cap - (st.spent + req.w0)) = w2n st.budget_cap - w2n (st.spent + req.w0)` by
-            (irule wordsTheory.word_sub_w2n \\ simp [wordsTheory.WORD_LS])
-       \\ decide_tac)
-  \\ `w2n (st.budget_cap - st.spent) = w2n st.budget_cap - w2n st.spent` by
-       simp [wordsTheory.word_sub_w2n, wordsTheory.WORD_LS]
+  rpt strip_tac
+  \\ `∀b (x:word64). ((if b then x else 0w) = 1w) ⇔ b ∧ x = 1w` by (Cases \\ simp [])
+  \\ `∀a b:word64. w2n b ≤ w2n a ⇒ w2n (a + -1w * b) = w2n a - w2n b` by (
+       rpt strip_tac
+       \\ `a + -1w * b = a - b` by blastLib.BBLAST_TAC
+       \\ pop_assum SUBST1_TAC
+       \\ irule wordsTheory.word_sub_w2n \\ simp [wordsTheory.WORD_LS])
+  \\ `w2n st.budget_cap < dimword (:64)` by simp [wordsTheory.w2n_lt]
+  \\ simp [guardrail_step_def]
+  \\ IF_CASES_TAC \\ simp [wordsTheory.WORD_LS]
+  \\ fs [wordsTheory.WORD_LS, wordsTheory.WORD_HI]
+  \\ `w2n (st.budget_cap + -1w * st.spent) = w2n st.budget_cap - w2n st.spent` by simp []
+  \\ `w2n st.spent + w2n req.w0 ≤ w2n st.budget_cap` by decide_tac
+  \\ `w2n (st.spent + req.w0) = w2n st.spent + w2n req.w0` by (
+       simp [wordsTheory.word_add_def]
+       \\ `w2n st.spent + w2n req.w0 < dimword (:64)` by decide_tac
+       \\ simp [wordsTheory.w2n_n2w])
+  \\ `w2n (st.budget_cap + -1w * (st.spent + req.w0)) = w2n st.budget_cap - w2n (st.spent + req.w0)` by simp []
   \\ decide_tac
 QED
 
@@ -112,6 +115,7 @@ Theorem guardrail_replay_rejected:
     req.w2 ≤₊ st.last_nonce ⇒
     (SND (guardrail_step st req)).w0 = 0w ∧ FST (guardrail_step st req) = st
 Proof
-  rw [guardrail_step_def, fetch "-" "guardrail_st_component_equality"]
-  \\ fs [wordsTheory.WORD_LS, wordsTheory.WORD_HI]
+  rpt strip_tac
+  \\ `¬(req.w2 >₊ st.last_nonce)` by (fs [wordsTheory.WORD_LS, wordsTheory.WORD_HI] \\ decide_tac)
+  \\ rw [guardrail_step_def, fetch "-" "guardrail_st_component_equality"]
 QED

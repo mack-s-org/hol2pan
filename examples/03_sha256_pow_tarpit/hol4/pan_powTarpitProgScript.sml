@@ -103,11 +103,11 @@ Proof
   >- (
     simp [pow_tarpit_pan_code_wf, pow_tarpit_st_sh_def, pow_tarpit_init_exp_def, pow_tarpit_init_def,
           Abbr `to_st`, Abbr `s_init`, Abbr `s0`, pan_init_state_def, FLOOKUP_UPDATE,
-          no_named_def, shape_of_simps, panSemTheory.eval_def, OPT_MMAP_def,
+          no_named_def, shape_of_simps, panSemTheory.shape_of_def, panSemTheory.eval_def, OPT_MMAP_def,
           integer_wordTheory.i2w_pos, w64_v_def, pan_slot_buf_mem_ok]
     \\ rpt strip_tac
     \\ qspecl_then [`x`, `f`, `st`] mp_tac pow_tarpit_step_pan_wcet
-    \\ simp [Abbr `sha_sh`, FLOOKUP_UPDATE])
+    \\ simp [Abbr `sha_sh`, FLOOKUP_UPDATE, w64_v_def, pan_frame64_v_def])
   \\ strip_tac
   \\ qexists_tac `evs` \\ simp []
 QED

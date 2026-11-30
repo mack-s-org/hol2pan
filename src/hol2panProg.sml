@@ -67,13 +67,21 @@ fun pan_translate (def_thm : thm) : pan_result =
         (List.nth (params, i), List.nth (param_names, i), List.nth (param_infos, i)))
 
     val out_str = "_ret"
-    val s_var = mk_var ("s", state_ty)
-    val d_var = mk_var ("_d_ret", ``:64 panSem$v``)
+    val used_names = map (fst o dest_var) (params @ all_vars norm_rhs)
+    fun fresh_typed_var base ty =
+      let fun go n =
+            let val nm = if n = 0 then base else base ^ Int.toString n in
+              if List.exists (fn u => u = nm) used_names then go (n + 1)
+              else mk_var (nm, ty)
+            end
+      in go 0 end
+    val s_var = fresh_typed_var "s" state_ty
+    val d_var = fresh_typed_var "_d_ret" ``:64 panSem$v``
     val s_dec_out =
       ``^(s_var) with <| clock := ^(s_var).clock - 1; locals := ^(s_var).locals |+ (^(hol2panExp.mk_mlstr out_str), ^(d_var)) |>``
 
     (* Translate normalized RHS on fresh state var s0 writing to out_str *)
-    val s0_var = mk_var ("_s0", state_ty)
+    val s0_var = fresh_typed_var "_s0" state_ty
     val (k_body, p_body, th_body_raw) = hol2panExp.trans_prog s0_var env out_str norm_rhs
     val th_body_inst = INST [s0_var |-> s_dec_out] th_body_raw
 

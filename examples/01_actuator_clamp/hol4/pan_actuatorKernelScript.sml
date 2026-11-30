@@ -55,9 +55,7 @@ Proof
                   `actuator_pan_code`, `actuator_code`, `actuator_data`,
                   `info`, `smax`, `actuator_oracle`, `mc0`]
        mp_tac pan_frame64_kernel_compose
-  \\ impl_tac
-  >- (simp [] \\ rpt strip_tac \\ drule_all actuator_pan_semantics
-      \\ strip_tac \\ qexists_tac `evs` \\ simp [])
+  \\ impl_tac >- simp [actuator_pan_semantics]
   \\ REWRITE_TAC [actuator_run_def]
   \\ DISCH_THEN (ACCEPT_TAC o CONJUNCT1)
 QED
@@ -81,8 +79,6 @@ Proof
                   `actuator_pan_code`, `actuator_code`, `actuator_data`,
                   `info`, `smax`, `actuator_oracle`, `mc0`]
        mp_tac pan_frame64_kernel_compose
-  \\ impl_tac
-  >- (simp [] \\ rpt strip_tac \\ drule_all actuator_pan_semantics
-      \\ strip_tac \\ qexists_tac `evs` \\ simp [])
+  \\ impl_tac >- simp [actuator_pan_semantics]
   \\ DISCH_THEN (ACCEPT_TAC o CONJUNCT2)
 QED

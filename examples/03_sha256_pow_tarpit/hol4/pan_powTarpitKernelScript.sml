@@ -55,9 +55,7 @@ Proof
                   `pow_tarpit_pan_code`, `pow_tarpit_code`, `pow_tarpit_data`,
                   `info`, `smax`, `pow_tarpit_oracle`, `mc0`]
        mp_tac pan_frame64_kernel_compose
-  \\ impl_tac
-  >- (simp [] \\ rpt strip_tac \\ drule_all pow_tarpit_pan_semantics
-      \\ strip_tac \\ qexists_tac `evs` \\ simp [])
+  \\ impl_tac >- simp [pow_tarpit_pan_semantics]
   \\ REWRITE_TAC [pow_tarpit_run_def]
   \\ DISCH_THEN (ACCEPT_TAC o CONJUNCT1)
 QED
@@ -81,8 +79,6 @@ Proof
                   `pow_tarpit_pan_code`, `pow_tarpit_code`, `pow_tarpit_data`,
                   `info`, `smax`, `pow_tarpit_oracle`, `mc0`]
        mp_tac pan_frame64_kernel_compose
-  \\ impl_tac
-  >- (simp [] \\ rpt strip_tac \\ drule_all pow_tarpit_pan_semantics
-      \\ strip_tac \\ qexists_tac `evs` \\ simp [])
+  \\ impl_tac >- simp [pow_tarpit_pan_semantics]
   \\ DISCH_THEN (ACCEPT_TAC o CONJUNCT2)
 QED

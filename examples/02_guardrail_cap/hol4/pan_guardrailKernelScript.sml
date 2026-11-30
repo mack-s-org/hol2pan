@@ -55,9 +55,7 @@ Proof
                   `guardrail_pan_code`, `guardrail_code`, `guardrail_data`,
                   `info`, `smax`, `guardrail_oracle`, `mc0`]
        mp_tac pan_frame64_kernel_compose
-  \\ impl_tac
-  >- (simp [] \\ rpt strip_tac \\ drule_all guardrail_pan_semantics
-      \\ strip_tac \\ qexists_tac `evs` \\ simp [])
+  \\ impl_tac >- simp [guardrail_pan_semantics]
   \\ REWRITE_TAC [guardrail_run_def]
   \\ DISCH_THEN (ACCEPT_TAC o CONJUNCT1)
 QED
@@ -81,8 +79,6 @@ Proof
                   `guardrail_pan_code`, `guardrail_code`, `guardrail_data`,
                   `info`, `smax`, `guardrail_oracle`, `mc0`]
        mp_tac pan_frame64_kernel_compose
-  \\ impl_tac
-  >- (simp [] \\ rpt strip_tac \\ drule_all guardrail_pan_semantics
-      \\ strip_tac \\ qexists_tac `evs` \\ simp [])
+  \\ impl_tac >- simp [guardrail_pan_semantics]
   \\ DISCH_THEN (ACCEPT_TAC o CONJUNCT2)
 QED
