@@ -17,4 +17,5 @@ __pycache__/
 dbg_*.sml
 test_*.sml
 *.tmp
+.tmp_*
 *.log
