@@ -125,6 +125,7 @@ Theorem el1_state_ok_iff_erased:
       arm8_ok (erase_el1 s) ∧ (¬s.SCTLR_EL1.SA ∨ aligned 4 (erase_el1 s).SP_EL0))
 Proof
   simp [el1_state_ok_def, el1_mode_ok_def, arm8_ok_erase_el1, erase_el1_fields]
+  \\ metis_tac []
 QED
 
 Theorem SP_erase_el1:
@@ -142,10 +143,9 @@ QED
 Theorem SetTheFlags_erase_el1:
   ∀x s. SetTheFlags x (erase_el1 s) = erase_el1 (SetTheFlags x s)
 Proof
-  gen_tac \\ PairCases_on `x`
-  \\ simp [SetTheFlags_def, erase_el1_def, LET_THM]
-  \\ rpt gen_tac
-  \\ simp [arm8_state_component_equality, ProcState_component_equality]
+  gen_tac \\ PairCases_on `x` \\ Cases_on `x0`
+  \\ simp [SetTheFlags_def, erase_el1_def, LET_THM,
+           arm8_state_component_equality, ProcState_component_equality]
 QED
 
 Theorem ConditionHolds_erase_el1:
@@ -251,7 +251,7 @@ Proof
   \\ `∀i j acc st. el1_mode_ok st ⇒
         FST (SND (FOR (i, j, body) (acc, erase_el1 st))) = FST (SND (FOR (i, j, body) (acc, st))) ∧
         SND (SND (FOR (i, j, body) (acc, erase_el1 st))) = erase_el1 (SND (SND (FOR (i, j, body) (acc, st))))` by
-       (rpt strip_tac \\ irule FOR_erase_el1_pair \\ simp [])
+       (rpt strip_tac \\ qspecl_then [`i`, `j`, `body`] mp_tac FOR_erase_el1_pair \\ simp [])
   \\ `SND (SND (FOR (0, x1 − 1, body) ([], s1))) = s1` by
        (qspecl_then [`0`, `x1 − 1`, `body`] mp_tac FOR_snd_const
         \\ impl_tac >- simp [Abbr `body`]
@@ -264,7 +264,7 @@ Theorem write_Mem_erase_el1:
 Proof
   rpt gen_tac \\ PairCases_on `x` \\ strip_tac
   \\ simp [write'Mem_def, LET_THM, UNCURRY, CheckAlignment_erase_el1]
-  \\ qabbrev_tac `s1 = CheckAlignment (x1, x2, x3, F) s`
+  \\ qabbrev_tac `s1 = CheckAlignment (x1, x2, x3, T) s`
   \\ `el1_mode_ok s1` by
        (simp [Abbr `s1`, CheckAlignment_def, Aligned, raise'exception_def]
         \\ BasicProvers.every_case_tac \\ fs [el1_mode_ok_def])
@@ -276,7 +276,7 @@ Proof
   \\ `∀i j st. el1_mode_ok st ⇒
         el1_mode_ok (SND (FOR (i, j, body) st)) ∧
         SND (FOR (i, j, body) (erase_el1 st)) = erase_el1 (SND (FOR (i, j, body) st))` by
-       (rpt strip_tac \\ irule FOR_erase_el1 \\ simp [])
+       (rpt strip_tac \\ qspecl_then [`i`, `j`, `body`] mp_tac FOR_erase_el1 \\ simp [])
   \\ simp []
 QED
 
@@ -302,6 +302,24 @@ local
     List.mapPartial (fn (n, a) => if a = 0 then SOME (mk_thy_type {Thy = "arm8", Tyop = n, Args = []}) else NONE)
       (Theory.types "arm8")
   val case_rands = List.mapPartial (fn ty => total TypeBase.case_rand_of ty) (``:'a option`` :: arm8_tys)
+  val ret_ty = mk_vartype "'ret"
+  val case_consts = List.mapPartial (fn ty =>
+    total (fn ty =>
+      let
+        val c_th = TypeBase.case_def_of ty
+        val lhs0 = lhs (snd (strip_forall (concl (hd (CONJUNCTS c_th)))))
+        val case_c0 = fst (strip_comb lhs0)
+        val (_, res_ty) = strip_fun (type_of case_c0)
+        val case_c = inst [res_ty |-> ret_ty] case_c0
+        val (arg_tys, _) = strip_fun (type_of case_c)
+        val x_v = mk_var ("x", hd arg_tys)
+        val c_v = mk_var ("c", ret_ty)
+        val branch_args = map (fn bty =>
+          let val (vtys, _) = strip_fun bty
+              val vs = List.tabulate (length vtys, fn i => mk_var ("a" ^ Int.toString i, List.nth (vtys, i)))
+          in list_mk_abs (vs, c_v) end) (tl arg_tys)
+        val goal = mk_forall (x_v, mk_forall (c_v, mk_eq (list_mk_comb (case_c, x_v :: branch_args), c_v)))
+      in prove (goal, Cases >> simp []) end) ty) (``:'a option`` :: arm8_tys)
   fun rand_rules sel = List.mapPartial (fn th => total (inst_rand sel) th) (boolTheory.COND_RAND :: case_rands)
   val FR_RAND = List.concat (map rand_rules [TCRsel, SCsel, PSsel, ELsel, SPSsel, SP0sel, SNDsel])
   val ER_OUT  = List.mapPartial (fn th => total (fn t => GSYM (inst_rand ERsel t)) th)
@@ -376,14 +394,14 @@ local
   val frames = ref ([] : thm list)
   fun FRset () = [boolTheory.LET_THM, pairTheory.UNCURRY, pairTheory.pair_CASE_def,
                   boolTheory.literal_case_THM, FOR_proj, FOR_snd_const, Mem_state] @
-                 FOR_proj_inst @ FR_RAND @ !frames
+                 case_consts @ FOR_proj_inst @ FR_RAND @ !frames
   val PC_x = TRY (PairCases_on `x`)
   fun try_tacs goal [] = raise Fail ("tactic failed: " ^ term_to_string goal)
     | try_tacs goal (t::ts) = Tactical.TAC_PROOF (([], goal), t) handle _ => try_tacs goal ts
 
   fun generic_fr d =
-    [rpt gen_tac >> PC_x >> simp (d :: FRset ()),
-     rpt gen_tac >> PC_x >> simp (d :: FRset ()) >> BasicProvers.every_case_tac >> simp (FRset ())]
+    [rpt gen_tac >> PC_x >> rpt conj_tac >> rpt strip_tac >> simp (d :: FRset ()),
+     rpt gen_tac >> PC_x >> rpt conj_tac >> rpt strip_tac >> simp (d :: FRset ()) >> BasicProvers.every_case_tac >> simp (FRset ())]
   fun el_fr d =
     [rpt gen_tac >> PC_x >> qspec_then `s.PSTATE.EL` strip_assume_tac word2_cases >>
        simp (d :: Hint_Branch_def :: FRset ())]
@@ -445,33 +463,31 @@ local
   val el1_sp_ok_Fetch = try_tacs
     ``∀s. el1_sp_ok (SND (Fetch s)) ⇔ el1_sp_ok s``
     [gen_tac >> simp [Fetch_def, LET_THM, UNCURRY, Mem_state, el1_sp_ok_CheckAlign]]
+  val el1_mode_ok_CheckSP = try_tacs
+    ``∀s. el1_mode_ok (CheckSPAlignment s) ⇔ el1_mode_ok s``
+    [gen_tac >> simp ([el1_mode_ok_def] @ FRset ())]
   val el1_mode_ok_CheckAlign = try_tacs
     ``∀x s. el1_mode_ok (CheckAlignment x s) ⇔ el1_mode_ok s``
     [rpt gen_tac >> PairCases_on `x` >>
      rw [el1_mode_ok_def, CheckAlignment_def, Aligned, raise'exception_def]]
   val el1_mode_ok_Mem = try_tacs
     ``∀x s. el1_mode_ok (SND (arm8$Mem x s : 'N word # arm8_state)) ⇔ el1_mode_ok s``
-    [simp [Mem_state, el1_mode_ok_CheckAlign]]
+    [rpt gen_tac >> PairCases_on `x` >> simp [Mem_state, el1_mode_ok_CheckAlign]]
   val el1_mode_ok_writeMem = try_tacs
-    ``∀x s. el1_mode_ok s ⇒ el1_mode_ok (arm8$write'Mem x s)``
-    [rpt gen_tac >> strip_tac >> irule el1_mode_of_frame >>
-     qexists_tac `s` >> simp (FRset ())]
+    ``∀x s. el1_mode_ok (arm8$write'Mem x s) ⇔ el1_mode_ok s``
+    [rpt gen_tac >> simp ([el1_mode_ok_def] @ FRset ())]
   val el1_mode_ok_writeX = try_tacs
-    ``∀x s. el1_mode_ok s ⇒ el1_mode_ok (arm8$write'X x s)``
-    [rpt gen_tac >> strip_tac >> irule el1_mode_of_frame >>
-     qexists_tac `s` >> simp (FRset ())]
+    ``∀x s. el1_mode_ok (arm8$write'X x s) ⇔ el1_mode_ok s``
+    [rpt gen_tac >> simp ([el1_mode_ok_def] @ FRset ())]
   val el1_mode_ok_writeSP = try_tacs
-    ``∀x s. el1_mode_ok s ⇒ el1_mode_ok (arm8$write'SP x s)``
-    [rpt gen_tac >> strip_tac >> irule el1_mode_of_frame >>
-     qexists_tac `s` >> simp (FRset ())]
+    ``∀x s. el1_mode_ok (arm8$write'SP x s) ⇔ el1_mode_ok s``
+    [rpt gen_tac >> simp ([el1_mode_ok_def] @ FRset ())]
   val el1_mode_ok_SetFlags = try_tacs
-    ``∀x s. el1_mode_ok s ⇒ el1_mode_ok (arm8$SetTheFlags x s)``
-    [rpt gen_tac >> strip_tac >> irule el1_mode_of_frame >>
-     qexists_tac `s` >> simp (FRset ())]
+    ``∀x s. el1_mode_ok (arm8$SetTheFlags x s) ⇔ el1_mode_ok s``
+    [rpt gen_tac >> simp ([el1_mode_ok_def] @ FRset ())]
   val el1_mode_ok_raise = try_tacs
-    ``∀x s. el1_mode_ok s ⇒ el1_mode_ok (arm8$raise'exception x s)``
-    [rpt gen_tac >> strip_tac >> irule el1_mode_of_frame >>
-     qexists_tac `s` >> simp (FRset ())]
+    ``∀x s. el1_mode_ok (SND (arm8$raise'exception x s)) ⇔ el1_mode_ok s``
+    [rpt gen_tac >> simp ([el1_mode_ok_def] @ FRset ())]
 
   val Mem_erase_el1_pair = try_tacs
     ``∀x s. el1_mode_ok s ⇒
@@ -491,19 +507,21 @@ local
                    "dfn'LoadStorePair", "dfn'LoadStoreAcquire", "dfn'LoadStoreAcquirePair"]
   val needs_sp = fn cn => List.exists (fn x => x = cn) sp_needed
 
+  val ER_MODE_RAND = rand_rules ``el1_mode_ok`` @ rand_rules ``el1_sp_ok``
+
   val erases = ref ([erase_el1_fields, erase_el1_reads_all, erase_el1_upds,
                      SP_erase_el1, write_SP_erase_el1, SetTheFlags_erase_el1,
                      ConditionHolds_erase_el1, SCTLR_erase_el1, BigEndian_erase_el1,
                      CheckAlignment_erase_el1, CheckSPAlignment_erase_el1,
                      Mem_erase_el1, write_Mem_erase_el1, Mem_erase_el1_pair,
                      el1_sp_ok_imp_mode, el1_mode_EL, el1_sp_ok_CheckSP,
-                     el1_sp_ok_CheckAlign, el1_mode_ok_CheckAlign, el1_mode_ok_Mem,
+                     el1_mode_ok_CheckSP, el1_sp_ok_CheckAlign, el1_mode_ok_CheckAlign, el1_mode_ok_Mem,
                      el1_mode_ok_writeMem, el1_mode_ok_writeX, el1_mode_ok_writeSP,
                      el1_mode_ok_SetFlags, el1_mode_ok_raise] : thm list)
 
   fun ERset () = [boolTheory.LET_THM, pairTheory.UNCURRY, pairTheory.pair_CASE_def,
                   boolTheory.literal_case_THM, FOR_erase_el1, FOR_erase_el1_pair,
-                  Mem_state] @ ER_OUT @ ER_PAIR @ !frames @ !erases
+                  Mem_state] @ case_consts @ ER_MODE_RAND @ ER_OUT @ ER_PAIR @ !frames @ !erases
 
   fun erase_goal cn c hasArg k =
     let val f = app_of c hasArg
@@ -865,7 +883,7 @@ Proof
     >- (
       `arm8_ok (erase_el1 ms) ∧
        arm8_ok (arm8$Next (erase_el1 ms)) ∧
-       (¬B2 ∨ aligned 4 (arm8$Next (erase_el1 ms)).SP_EL0) ∧
+       (B2 ⇒ aligned 4 (arm8$Next (erase_el1 ms)).SP_EL0) ∧
        (∀x. x ∉ mc.prog_addresses ⇒ (arm8$Next (erase_el1 ms)).MEM x = ms.MEM x) ∧
        (∀j. FST (evaluate (erase_el1_mc (B0,B1,B2,B3,B4) mc) ffi j (arm8$Next (erase_el1 ms))) ≠ Error)` by
         (rpt conj_tac
@@ -911,9 +929,10 @@ Proof
             \\ pop_assum SUBST1_TAC
             \\ qpat_x_assum `Next (erase_el1 ms) = erase_el1 (Next ms)` (fn th => SUBST1_TAC (SYM th))
             \\ simp [])
+      \\ `B2 ⇒ aligned 4 ms.SP_EL1` by fs [el1_sp_ok_def, el1_bits_of_def]
       \\ first_x_assum (qspecl_then [`mc`, `(B0,B1,B2,B3,B4)`, `ffi`, `arm8$Next ms`] mp_tac)
       \\ impl_tac >- gvs []
-      \\ simp [uncurry3_el1_eq] \\ gvs [])
+      \\ Cases_on `B2` \\ simp [uncurry3_el1_eq] \\ gvs [])
     \\ qpat_x_assum `FST (evaluate _ _ (SUC k) _) ≠ Error` mp_tac
     \\ simp [Once evaluate_def, el1_erase_mc_fields, arm8_target_exact_def, arm8_target_def, erase_el1_fields])
   \\ Cases_on `ms.PC = mc.halt_pc` \\ simp [erase_el1_fields]

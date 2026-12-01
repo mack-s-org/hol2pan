@@ -344,7 +344,7 @@ Proof
   \\ qspecl_then [`cb_begin`, `cb_end`, `bm_end`, `ms0`] mp_tac bm_startup_run_slot
   \\ impl_tac >- simp []
   \\ strip_tac
-  \\ `ms1' = ms1` by metis_tac [bm_det_run_unique] \\ rveq
+  \\ `ms1' = ms1` by metis_tac [bm_det_run_unique] \\ pop_assum SUBST_ALL_TAC
   \\ qabbrev_tac `B = el1_bits_of ms0`
   \\ qabbrev_tac `emc = erase_el1_mc B (bm_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn] ffi_if inst_if)`
   \\ simp [pan_to_targetProofTheory.pan_installed_def]
@@ -377,9 +377,11 @@ Proof
          \\ qmatch_goalsub_abbrev_tac `ms1.MEM ad`
          \\ `ad ∉ bm_cml_ptrs_region ∧ ad ∉ bm_heap_hdr_region` by (
               `0x400000B0 + i < 18446744073709551616` by decide_tac
-              \\ fs [Abbr `ad`, bm_cml_ptrs_region_def, bm_heap_hdr_region_def,
-                     BM_CAKE_MAIN_def, BM_CML_HEAP_def, BM_CAKE_BITMAPS_def, BM_HEAP_def,
-                     word64_add_lo_ls]
+              \\ `w2n ad = 0x400000B0 + i` by
+                   simp [Abbr `ad`, BM_CAKE_MAIN_def, wordsTheory.word_add_n2w, w2n_n2w_64]
+              \\ fs [bm_cml_ptrs_region_def, bm_heap_hdr_region_def,
+                     BM_CML_HEAP_def, BM_CAKE_BITMAPS_def, BM_HEAP_def,
+                     wordsTheory.WORD_LO, wordsTheory.WORD_LS]
               \\ decide_tac)
          \\ simp [])
        \\ simp [])
@@ -489,9 +491,11 @@ Proof
           mem_dword ms0.MEM (BM_CAKE_BITMAPS + n2w (8 * i))` by (
            irule mem_dword_cong_util \\ rpt strip_tac \\ first_x_assum irule
            \\ `0x40030018 + (8 * i + j) < 18446744073709551616` by decide_tac
+           \\ `w2n (BM_CAKE_BITMAPS + n2w (8 * i) + n2w j) = 0x40030018 + (8 * i + j)` by
+                simp [BM_CAKE_BITMAPS_def, word_add_n2w_n2w, wordsTheory.word_add_n2w, w2n_n2w_64]
            \\ fs [bm_cml_ptrs_region_def, bm_heap_hdr_region_def,
                   BM_CAKE_BITMAPS_def, BM_CML_HEAP_def, BM_HEAP_def,
-                  word_add_n2w_n2w, word64_add_lo_ls]
+                  wordsTheory.WORD_LO, wordsTheory.WORD_LS]
            \\ decide_tac)
       \\ simp [])
     >- simp [BM_CAKE_BITMAPS_def, byte_aligned_mod8]
@@ -755,11 +759,11 @@ Proof
        fs [pan_bm_loaded_def, LET_THM]
        \\ qspecl_then [`cb_begin`, `cb_end`, `bm_end`, `ms0`] mp_tac bm_startup_run_slot
        \\ impl_tac >- simp [] \\ strip_tac
-       \\ `ms1' = ms1` by metis_tac [bm_det_run_unique] \\ rveq \\ simp [])
+       \\ `ms1' = ms1` by metis_tac [bm_det_run_unique] \\ pop_assum SUBST_ALL_TAC \\ simp [])
   \\ qspecl_then [`sn`, `rn`, `code`, `data`, `info.lab_conf.ffi_names`,
                   `ms0`, `ms1`, `ffi_if`, `inst_if`, `stack_removeProof$addresses BM_HEAP 32768`]
        mp_tac bm_slot_installed_exact
-  \\ impl_tac >- simp []
+  \\ impl_tac >- fs []
   \\ simp [LET_THM] \\ strip_tac
   \\ qabbrev_tac `mc1 = bm_mc_slot cb_end bm_end [ffi$ExtCall sn; ffi$ExtCall rn] ffi_if inst_if`
   \\ qabbrev_tac `emc = erase_el1_mc (el1_bits_of ms0) mc1`
@@ -828,7 +832,7 @@ Proof
          >- simp [bm_mc_slot_def]
          >- simp [bm_mc_slot_def]
          >- (irule bm_mc_slot_lo55 \\ qexists_tac `cb_begin` \\ simp [])
-         >- (irule (CONJUNCT1 (SPEC_ALL el1_state_ok_imp_sp_ok)) \\ simp [])
+         >- fs [el1_state_ok_def, el1_sp_ok_def, el1_mode_ok_def]
          >- gvs [bm_interfer_ok_slot_def, LET_THM, bm_mc_slot_def]
          \\ gvs [bm_interfer_ok_slot_def, LET_THM, bm_mc_slot_def])
        \\ simp [Abbr `rmc`, Abbr `emc`])
@@ -869,7 +873,8 @@ Theorem shift_mk_bm_inst_if[local]:
     shift_seq 1 (mk_bm_inst_if_slot cb_begin cb_end bm_end Q) =
     mk_bm_inst_if_slot cb_begin cb_end bm_end (λk. Q (k + 1))
 Proof
-  rpt gen_tac \\ simp [FUN_EQ_THM, pairTheory.FORALL_PROD, miscTheory.shift_seq_def, mk_bm_inst_if_slot_def]
+  rpt gen_tac \\ simp [FUN_EQ_THM, pairTheory.FORALL_PROD, miscTheory.shift_seq_def,
+                       mk_bm_inst_if_slot_def, bm_real_install_if_def]
 QED
 
 Theorem mk_bm_ffi_if_pc[local]:
@@ -1031,15 +1036,14 @@ Proof
     \\ simp [Once targetSemTheory.evaluate_def, Abbr `emc`, bm_el1_mc_def, bm_mc_slot_def,
              arm8_target_el1_def, arm8_targetTheory.arm8_target_def, targetSemTheory.apply_oracle_def]
     \\ Cases_on `encoded_bytes_in_mem arm8_config s.PC s.MEM (bm_prog_addresses cb_end bm_end)` \\ simp []
-    \\ IF_CASES_TAC \\ simp [] \\ strip_tac
+    \\ IF_CASES_TAC \\ fs [] \\ strip_tac
     \\ rpt conj_tac
     >- (irule encoded_bytes_in_mem_not_svc0 \\ qexists_tac `bm_prog_addresses cb_end bm_end` \\ simp [])
-    >- metis_tac []
     >- (simp [arm8_stepTheory.NextStateARM8_def] \\ fs [el1_state_ok_def])
-    >- simp []
-    >- simp []
     >- (irule (iffRL bm_shim_loaded_cong) \\ qexists_tac `s.MEM` \\ simp []
-        \\ rpt strip_tac \\ first_x_assum irule \\ metis_tac [])
+        \\ rpt strip_tac
+        \\ qpat_x_assum `∀x. x ∉ bm_prog_addresses _ _ ⇒ _` (qspec_then `a` mp_tac)
+        \\ impl_tac >- metis_tac [] \\ simp [])
     \\ gen_tac
     \\ simp [Once targetSemTheory.evaluate_def, bm_el1_mc_def, bm_mc_slot_def,
              arm8_target_el1_def, arm8_targetTheory.arm8_target_def, targetSemTheory.apply_oracle_def]
@@ -1074,9 +1078,7 @@ Proof
       \\ Cases_on `encoded_bytes_in_mem arm8_config (s.REG 30w) ms_post.MEM (bm_prog_addresses cb_end bm_end)` \\ simp []
       \\ Cases_on `el1_state_ok ms_post` \\ simp []
       \\ strip_tac
-      \\ conj_tac
-      >- (qpat_x_assum `el1_state_ok ms_post` mp_tac \\ simp [el1_state_ok_def])
-      \\ metis_tac [])
+      \\ qpat_x_assum `el1_state_ok ms_post` mp_tac \\ simp [el1_state_ok_def])
     \\ (Cases_on `s.REG 30w = BM_FFISEND_VENEER` \\ simp [miscTheory.find_index_def])
     >- (simp [BM_FFISEND_VENEER_def, untagged_def] \\ EVAL_TAC)
     \\ (Cases_on `s.REG 30w = BM_FFIRECV_VENEER` \\ simp [miscTheory.find_index_def])
@@ -1116,9 +1118,7 @@ Proof
           \\ Cases_on `encoded_bytes_in_mem arm8_config (s.REG 30w) ms_post.MEM (bm_prog_addresses cb_end bm_end)` \\ simp []
           \\ Cases_on `el1_state_ok ms_post` \\ simp []
           \\ strip_tac
-          \\ conj_tac
-          >- (qpat_x_assum `el1_state_ok ms_post` mp_tac \\ simp [el1_state_ok_def])
-          \\ metis_tac [])
+          \\ qpat_x_assum `el1_state_ok ms_post` mp_tac \\ simp [el1_state_ok_def])
         \\ (Cases_on `s.REG 30w = BM_FFISEND_VENEER` \\ simp [miscTheory.find_index_def])
         >- (simp [BM_FFISEND_VENEER_def, untagged_def] \\ EVAL_TAC)
         \\ (Cases_on `s.REG 30w = BM_FFIRECV_VENEER` \\ simp [miscTheory.find_index_def])
@@ -1210,6 +1210,30 @@ Proof
   rpt strip_tac \\ Cases_on `bytes2` \\ fs [event_is_err_def, listTheory.ZIP]
 QED
 
+Theorem mk_bm_inst_if_slot_sat[local]:
+  ∀cb_begin cb_end bm_end Q k bytes s.
+    (∃s'. Q k bytes s s' ∧ bm_install_return_ok cb_begin cb_end bm_end bytes s s') ⇒
+    Q k bytes s (mk_bm_inst_if_slot cb_begin cb_end bm_end Q k (bytes, s)) ∧
+    bm_install_return_ok cb_begin cb_end bm_end bytes s
+      (mk_bm_inst_if_slot cb_begin cb_end bm_end Q k (bytes, s))
+Proof
+  rpt strip_tac \\ simp [mk_bm_inst_if_slot_def]
+  \\ IF_CASES_TAC >- (SELECT_ELIM_TAC \\ metis_tac [])
+  \\ metis_tac []
+QED
+
+Theorem mk_bm_ffi_if_slot_sat[local]:
+  ∀cb_begin cb_end bm_end P k idx new_bs s.
+    (∃s'. P k idx new_bs s s' ∧ bm_ffi_return_ok cb_begin cb_end bm_end new_bs s s') ⇒
+    P k idx new_bs s (mk_bm_ffi_if_slot cb_begin cb_end bm_end P k (idx, new_bs, s)) ∧
+    bm_ffi_return_ok cb_begin cb_end bm_end new_bs s
+      (mk_bm_ffi_if_slot cb_begin cb_end bm_end P k (idx, new_bs, s))
+Proof
+  rpt strip_tac \\ simp [mk_bm_ffi_if_slot_def]
+  \\ IF_CASES_TAC >- (SELECT_ELIM_TAC \\ metis_tac [])
+  \\ metis_tac []
+QED
+
 Theorem bm_liveness_eval_rtc[local]:
   ∀ck cb_begin cb_end bm_end B ffi s rem_in sent_so_far ms_end st_end.
     let emc = bm_el1_mc B (bm_mc_slot cb_end bm_end [ExtCall «send64»; ExtCall «recv64»]
@@ -1233,28 +1257,30 @@ Theorem bm_liveness_eval_rtc[local]:
           ([], FLAT (sent_frames_of 64 «send64» st_end.io_events), s_wait) ∧
         el1_state_ok s_wait
 Proof
-  Induct_on `ck`
-  >- (rpt gen_tac \\ simp [Once targetSemTheory.evaluate_def, LET_THM])
-  \\ rpt gen_tac \\ simp [LET_THM] \\ strip_tac
+  CONV_TAC (STRIP_QUANT_CONV (REWR_CONV LET_THM THENC BETA_CONV))
+  \\ Induct_on `ck`
+  >- (rpt strip_tac \\ pop_assum (mp_tac o ONCE_REWRITE_RULE [targetSemTheory.evaluate_def]) \\ simp [])
+  \\ rpt gen_tac \\ strip_tac
+  \\ qspecl_then [`cb_begin`, `cb_end`, `bm_end`, `B`, `bm_live_ffi_P cb_end bm_end`,
+                  `bm_live_inst_Q`, `ffi`, `s`]
+       (mp_tac o SIMP_RULE std_ss [LET_THM]) bm_eval_step_cases
+  \\ impl_tac >- simp []
   \\ qabbrev_tac `emc = bm_el1_mc B (bm_mc_slot cb_end bm_end [ExtCall «send64»; ExtCall «recv64»]
                            (mk_bm_ffi_if_slot cb_begin cb_end bm_end (bm_live_ffi_P cb_end bm_end))
                            (mk_bm_inst_if_slot cb_begin cb_end bm_end bm_live_inst_Q))`
-  \\ qspecl_then [`cb_begin`, `cb_end`, `bm_end`, `B`, `bm_live_ffi_P cb_end bm_end`,
-                  `bm_live_inst_Q`, `ffi`, `s`] mp_tac bm_eval_step_cases
-  \\ simp [LET_THM] \\ strip_tac
-  \\ rpt (qpat_x_assum `_ ∨ _` mp_tac)
-  \\ disch_then (REPEAT_TCL DISJ_CASES_THEN assume_tac)
+  \\ strip_tac
   >- (
     (* Case 1: Normal EL1h ARM8 instruction in prog_addresses *)
-    first_x_assum drule \\ strip_tac
+    qpat_x_assum `s.PC ∈ bm_prog_addresses _ _ ∧ _ ⇒ _` mp_tac
+    \\ impl_tac >- simp [] \\ strip_tac
     \\ `uart_step_rel (FLAT rem_in, FLAT sent_so_far, s) (FLAT rem_in, FLAT sent_so_far, arm8$Next s)` by
-         (irule uart_step_arm8_det \\ simp [])
+         simp [uart_step_rel_def]
     \\ `∀j. FST (targetSem$evaluate emc ffi j (arm8$Next s)) ≠ Error` by
-         (gen_tac \\ first_x_assum (qspec_then `SUC j` mp_tac) \\ simp [])
+         (gen_tac \\ qpat_x_assum `∀j. FST (targetSem$evaluate emc ffi j s) ≠ Error` (qspec_then `SUC j` mp_tac) \\ simp [])
     \\ `targetSem$evaluate emc ffi ck (arm8$Next s) = (Halt Success, ms_end, st_end)` by fs []
     \\ first_x_assum (qspecl_then [`cb_begin`, `cb_end`, `bm_end`, `B`, `ffi`, `arm8$Next s`,
                                    `rem_in`, `sent_so_far`, `ms_end`, `st_end`] mp_tac)
-    \\ impl_tac >- simp [Abbr `emc`]
+    \\ impl_tac >- (fs [Abbr `emc`] \\ qexists_tac `e` \\ simp [])
     \\ strip_tac
     \\ qexists_tac `s_wait` \\ simp []
     \\ irule relationTheory.RTC_RTC
@@ -1262,9 +1288,9 @@ Proof
     \\ simp [relationTheory.RTC_SUBSET])
   >- (
     (* Case 2: Exit veneer — impossible since st_end has an err event while ffi has none *)
-    `targetSem$evaluate emc ffi (SUC ck) s = (if s.REG 0w = 0w then Halt Success else Halt Resource_limit_hit, s, ffi)` by
-      simp []
-    \\ gvs [] \\ metis_tac [])
+    qpat_x_assum `s.PC = BM_EXIT_VENEER ⇒ _` mp_tac
+    \\ simp [] \\ disch_then (qspec_then `ck` assume_tac)
+    \\ gvs [] \\ first_x_assum drule \\ simp [])
   >- (
     (* Case 3: Install veneer — 34-word guarded overlap-safe copy *)
     `aligned 2 (s.REG 30w) ∧ untagged (s.REG 30w) ∧
@@ -1273,10 +1299,9 @@ Proof
     \\ drule_all bm_install_det \\ strip_tac
     \\ qabbrev_tac `s_post = mk_bm_inst_if_slot cb_begin cb_end bm_end bm_live_inst_Q 0 (bytes, s)`
     \\ `bm_live_inst_Q 0 bytes s s_post ∧ bm_install_return_ok cb_begin cb_end bm_end bytes s s_post` by (
-         simp [Abbr `s_post`, mk_bm_inst_if_slot_def]
-         \\ `∃s'. bm_live_inst_Q 0 bytes s s' ∧ bm_install_return_ok cb_begin cb_end bm_end bytes s s'` by
-              (qexists_tac `s'` \\ simp [bm_live_inst_Q_def] \\ metis_tac [bm_det_run_imp_rtc])
-         \\ simp [] \\ SELECT_ELIM_TAC \\ simp [])
+         simp [Abbr `s_post`] \\ MATCH_MP_TAC mk_bm_inst_if_slot_sat
+         \\ qexists_tac `s'` \\ simp [bm_live_inst_Q_def]
+         \\ rpt gen_tac \\ irule bm_det_run_imp_rtc \\ qexists_tac `k` \\ simp [])
     \\ drule bm_veneer_facts_slot \\ strip_tac
     \\ `∀k. targetSem$evaluate emc ffi (SUC k) s = targetSem$evaluate emc ffi k s_post` by (
          gen_tac
@@ -1290,7 +1315,7 @@ Proof
     \\ `targetSem$evaluate emc ffi ck s_post = (Halt Success, ms_end, st_end)` by fs []
     \\ first_x_assum (qspecl_then [`cb_begin`, `cb_end`, `bm_end`, `B`, `ffi`, `s_post`,
                                    `rem_in`, `sent_so_far`, `ms_end`, `st_end`] mp_tac)
-    \\ impl_tac >- (fs [bm_install_return_ok_def, Abbr `emc`])
+    \\ impl_tac >- (fs [bm_install_return_ok_def, Abbr `emc`] \\ qexists_tac `e` \\ simp [])
     \\ strip_tac
     \\ qexists_tac `s_wait` \\ simp []
     \\ irule relationTheory.RTC_RTC
@@ -1305,8 +1330,8 @@ Proof
        read_bytearray (s.REG 2w) (w2n (s.REG 3w))
          (λa. if a ∈ bm_prog_addresses cb_end bm_end then SOME (s.MEM a) else NONE) = SOME bytes2` by simp []
     \\ imp_res_tac read_bytearray_mem_eq
-    \\ qspecl_then [`ffi`, `bytes`, `bytes2`] mp_tac
-         (SIMP_RULE (srw_ss() ++ numSimps.ARITH_ss) [LET_THM] bm_ffi_call_send)
+    \\ qspecl_then [`ffi`, `bytes`, `bytes2`]
+         (mp_tac o SIMP_RULE (srw_ss() ++ numSimps.ARITH_ss) [LET_THM]) bm_ffi_call_send
     \\ simp [] \\ strip_tac
     \\ drule_all bm_ffisend64_exists \\ strip_tac
     \\ drule bm_veneer_facts_slot \\ strip_tac
@@ -1324,48 +1349,52 @@ Proof
     \\ `targetSem$evaluate emc ffi' ck s_post = (Halt Success, ms_end, st_end)` by fs []
     \\ Cases_on `w2n (s.REG 3w) < 65`
     >- (
-      first_x_assum drule \\ strip_tac
+      qpat_x_assum `w2n (s.REG 3w) < 65 ⇒ ∃s'. _` mp_tac \\ simp [] \\ strip_tac
+      \\ `new_bs = bytes2 ∧ ffi'.ffi_state = ffi.ffi_state ∧
+          sent_frames_of 64 «send64» ffi'.io_events = sent_so_far` by
+           (qpat_x_assum `ffi'.io_events = _` kall_tac
+            \\ qpat_x_assum `w2n (s.REG 3w) < 65 ⇒ _` mp_tac \\ simp [])
       \\ `bm_live_ffi_P cb_end bm_end 0 0 new_bs s s_post ∧
           bm_ffi_return_ok cb_begin cb_end bm_end new_bs s s_post` by (
-           simp [Abbr `s_post`, mk_bm_ffi_if_slot_def]
-           \\ `∃s'. bm_live_ffi_P cb_end bm_end 0 0 new_bs s s' ∧
-                    bm_ffi_return_ok cb_begin cb_end bm_end new_bs s s'` by
-                (qexists_tac `s'` \\ simp [bm_live_ffi_P_def] \\ metis_tac [])
-           \\ simp [] \\ SELECT_ELIM_TAC \\ simp [])
+           simp [Abbr `s_post`] \\ MATCH_MP_TAC mk_bm_ffi_if_slot_sat
+           \\ qexists_tac `s'` \\ simp [bm_live_ffi_P_def]
+           \\ qexists_tac `bytes2` \\ simp [])
       \\ `∀e. MEM e ffi'.io_events ⇒ ¬event_is_err 64 e` by
-           (rpt strip_tac \\ fs [] >- metis_tac [] \\ rveq \\ irule bm_event_not_err_short \\ simp [])
+           (gen_tac \\ simp [] \\ strip_tac >- (qpat_x_assum `∀e. MEM e ffi.io_events ⇒ _` drule \\ simp []) \\ rveq \\ MATCH_MP_TAC bm_event_not_err_short \\ simp [])
       \\ first_x_assum (qspecl_then [`cb_begin`, `cb_end`, `bm_end`, `B`, `ffi'`, `s_post`,
                                      `rem_in`, `sent_so_far`, `ms_end`, `st_end`] mp_tac)
-      \\ impl_tac >- fs [bm_ffi_return_ok_def, Abbr `emc`]
+      \\ impl_tac >- (qpat_x_assum `ffi'.io_events = _` kall_tac \\ fs [bm_ffi_return_ok_def, Abbr `emc`] \\ qexists_tac `e` \\ simp [])
       \\ strip_tac
       \\ qexists_tac `s_wait` \\ simp []
       \\ irule relationTheory.RTC_RTC
       \\ qexists_tac `(FLAT rem_in, FLAT sent_so_far, s_post)`
       \\ fs [bm_live_ffi_P_def])
     \\ `65 ≤ w2n (s.REG 3w)` by decide_tac
-    \\ first_x_assum drule \\ strip_tac
+    \\ qpat_x_assum `65 ≤ w2n (s.REG 3w) ⇒ ∃s'. _` mp_tac \\ simp [] \\ strip_tac
     \\ qabbrev_tac `frame = TAKE 64 (DROP 1 bytes2)`
-    \\ `new_bs = 0w :: DROP 1 bytes2 ∧
+    \\ `sent_frames_of 64 «send64» ffi'.io_events = sent_so_far ++ [frame] ∧
+        new_bs = 0w :: DROP 1 bytes2 ∧
         ffi'.ffi_state = <| inputs := rem_in; outputs := sent_so_far ++ [frame]; write_limit := NONE |>` by
-         (fs [Abbr `frame`, frame_io_component_equality])
+         (qpat_x_assum `ffi'.io_events = _` kall_tac
+          \\ qpat_x_assum `65 ≤ w2n (s.REG 3w) ⇒ _` mp_tac
+          \\ simp [Abbr `frame`, frame_io_component_equality])
     \\ `bm_live_ffi_P cb_end bm_end 0 0 new_bs s s_post ∧
         bm_ffi_return_ok cb_begin cb_end bm_end new_bs s s_post` by (
-         simp [Abbr `s_post`, mk_bm_ffi_if_slot_def]
-         \\ `∃s'. bm_live_ffi_P cb_end bm_end 0 0 new_bs s s' ∧
-                  bm_ffi_return_ok cb_begin cb_end bm_end new_bs s s'` by
-              (qexists_tac `s'` \\ simp [bm_live_ffi_P_def] \\ metis_tac [])
-         \\ simp [] \\ SELECT_ELIM_TAC \\ simp [])
+         simp [Abbr `s_post`] \\ MATCH_MP_TAC mk_bm_ffi_if_slot_sat
+         \\ qexists_tac `s'` \\ simp [bm_live_ffi_P_def]
+         \\ qexists_tac `bytes2` \\ simp [Abbr `frame`])
     \\ `∀e. MEM e ffi'.io_events ⇒ ¬event_is_err 64 e` by
-         (rpt strip_tac \\ fs [] >- metis_tac [] \\ rveq \\ irule bm_event_not_err_ok \\ simp [])
+         (gen_tac \\ simp [] \\ strip_tac >- (qpat_x_assum `∀e. MEM e ffi.io_events ⇒ _` drule \\ simp []) \\ rveq \\ MATCH_MP_TAC bm_event_not_err_ok \\ simp [])
     \\ first_x_assum (qspecl_then [`cb_begin`, `cb_end`, `bm_end`, `B`, `ffi'`, `s_post`,
                                    `rem_in`, `sent_so_far ++ [frame]`, `ms_end`, `st_end`] mp_tac)
-    \\ impl_tac >- fs [bm_ffi_return_ok_def, Abbr `emc`, Abbr `frame`]
+    \\ impl_tac >- (qpat_x_assum `ffi'.io_events = _` kall_tac \\ fs [bm_ffi_return_ok_def, Abbr `emc`, Abbr `frame`] \\ qexists_tac `e` \\ simp [])
     \\ strip_tac
     \\ qexists_tac `s_wait` \\ simp []
     \\ irule relationTheory.RTC_RTC
     \\ qexists_tac `(FLAT rem_in, FLAT sent_so_far ++ frame, s_post)`
-    \\ simp [listTheory.FLAT_APPEND]
-    \\ fs [bm_live_ffi_P_def, Abbr `frame`])
+    \\ fs [listTheory.FLAT_APPEND]
+    \\ qpat_x_assum `bm_live_ffi_P _ _ _ _ _ _ _` mp_tac
+    \\ simp [bm_live_ffi_P_def, Abbr `frame`])
   \\ (* Case 5: ffirecv64 veneer *)
      `aligned 2 (s.REG 30w) ∧ untagged (s.REG 30w) ∧
       ∃bytes bytes2.
@@ -1392,19 +1421,18 @@ Proof
   \\ `targetSem$evaluate emc ffi' ck s_post = (Halt Success, ms_end, st_end)` by fs []
   \\ Cases_on `w2n (s.REG 3w) < 65`
   >- (
-    first_x_assum drule \\ strip_tac
+    qpat_x_assum `w2n (s.REG 3w) < 65 ⇒ _` mp_tac \\ simp [] \\ strip_tac
+    \\ `new_bs = bytes2` by fs []
     \\ `bm_live_ffi_P cb_end bm_end 0 1 new_bs s s_post ∧
         bm_ffi_return_ok cb_begin cb_end bm_end new_bs s s_post` by (
-         simp [Abbr `s_post`, mk_bm_ffi_if_slot_def]
-         \\ `∃s'. bm_live_ffi_P cb_end bm_end 0 1 new_bs s s' ∧
-                  bm_ffi_return_ok cb_begin cb_end bm_end new_bs s s'` by
-              (qexists_tac `s'` \\ simp [bm_live_ffi_P_def] \\ metis_tac [])
-         \\ simp [] \\ SELECT_ELIM_TAC \\ simp [])
+         simp [Abbr `s_post`] \\ MATCH_MP_TAC mk_bm_ffi_if_slot_sat
+         \\ qexists_tac `s'` \\ simp [bm_live_ffi_P_def]
+         \\ qexists_tac `bytes2` \\ simp [])
     \\ `∀e. MEM e ffi'.io_events ⇒ ¬event_is_err 64 e` by
-         (rpt strip_tac \\ fs [] >- metis_tac [] \\ rveq \\ irule bm_event_not_err_short \\ simp [])
+         (gen_tac \\ simp [] \\ strip_tac >- (qpat_x_assum `∀e. MEM e ffi.io_events ⇒ _` drule \\ simp []) \\ rveq \\ MATCH_MP_TAC bm_event_not_err_short \\ simp [])
     \\ first_x_assum (qspecl_then [`cb_begin`, `cb_end`, `bm_end`, `B`, `ffi'`, `s_post`,
                                    `rem_in`, `sent_so_far`, `ms_end`, `st_end`] mp_tac)
-    \\ impl_tac >- fs [bm_ffi_return_ok_def, Abbr `emc`]
+    \\ impl_tac >- (qpat_x_assum `ffi'.io_events = _` kall_tac \\ fs [bm_ffi_return_ok_def, Abbr `emc`] \\ qexists_tac `e` \\ simp [])
     \\ strip_tac
     \\ qexists_tac `s_wait` \\ simp []
     \\ irule relationTheory.RTC_RTC
@@ -1419,11 +1447,12 @@ Proof
        \\ simp [])
     \\ `st_end.io_events = ffi'.io_events` by (
          irule bm_stop_after_err_prefix_eq \\ simp []
-         \\ qexists_tac `IO_event (ExtCall «recv64») bytes (ZIP (bytes2, new_bs))` \\ simp [])
-    \\ qexists_tac `s` \\ simp [relationTheory.RTC_REFL])
+         \\ qexists_tac `IO_event (ExtCall «recv64») bytes (ZIP (bytes2, new_bs))` \\ fs [])
+    \\ qexists_tac `s` \\ simp [relationTheory.RTC_REFL, sent_frames_of_append, sent_frames_of_def])
   \\ (* Feed head 64-byte frame h over PL011 UART0 RX *)
-     rename1 `h :: rest_in` \\ fs []
-  \\ first_x_assum (qspec_then `h` mp_tac) \\ simp [] \\ strip_tac
+     rename1 `h :: rest_in`
+  \\ `LENGTH h = 64 ∧ EVERY (λf. LENGTH f = 64) rest_in` by fs []
+  \\ qpat_x_assum `∀f. 65 ≤ w2n (s.REG 3w) ∧ LENGTH f = 64 ⇒ _` (qspec_then `h` mp_tac) \\ simp [] \\ strip_tac
   \\ `new_bs = 0w :: h ++ DROP 65 bytes2 ∧
       ffi'.ffi_state = <| inputs := rest_in; outputs := sent_so_far; write_limit := NONE |>` by
        (qpat_x_assum `∀f fs. _` (qspecl_then [`h`, `rest_in`] mp_tac)
@@ -1431,21 +1460,21 @@ Proof
   \\ `TAKE 64 (DROP 1 new_bs) = h` by simp [listTheory.TAKE_APPEND1]
   \\ `bm_live_ffi_P cb_end bm_end 0 1 new_bs s s_post ∧
       bm_ffi_return_ok cb_begin cb_end bm_end new_bs s s_post` by (
-       simp [Abbr `s_post`, mk_bm_ffi_if_slot_def]
-       \\ `∃s'. bm_live_ffi_P cb_end bm_end 0 1 new_bs s s' ∧
-                bm_ffi_return_ok cb_begin cb_end bm_end new_bs s s'` by
-            (qexists_tac `s'` \\ simp [bm_live_ffi_P_def] \\ metis_tac [])
-       \\ simp [] \\ SELECT_ELIM_TAC \\ simp [])
+       simp [Abbr `s_post`] \\ MATCH_MP_TAC mk_bm_ffi_if_slot_sat
+       \\ qexists_tac `s'` \\ simp [bm_live_ffi_P_def, listTheory.TAKE_APPEND1, listTheory.TAKE_LENGTH_TOO_LONG]
+       \\ TRY (qexists_tac `bytes2` \\ simp []))
   \\ `∀e. MEM e ffi'.io_events ⇒ ¬event_is_err 64 e` by
-       (rpt strip_tac \\ fs [] >- metis_tac [] \\ rveq \\ irule bm_event_not_err_ok \\ simp [])
+       (gen_tac \\ simp [] \\ strip_tac >- (qpat_x_assum `∀e. MEM e ffi.io_events ⇒ _` drule \\ simp []) \\ rveq \\ MATCH_MP_TAC bm_event_not_err_ok \\ simp [])
   \\ first_x_assum (qspecl_then [`cb_begin`, `cb_end`, `bm_end`, `B`, `ffi'`, `s_post`,
                                  `rest_in`, `sent_so_far`, `ms_end`, `st_end`] mp_tac)
-  \\ impl_tac >- fs [bm_ffi_return_ok_def, Abbr `emc`]
+  \\ impl_tac >- (qpat_x_assum `ffi'.io_events = _` kall_tac \\ fs [bm_ffi_return_ok_def, Abbr `emc`] \\ qexists_tac `e` \\ simp [])
   \\ strip_tac
   \\ qexists_tac `s_wait` \\ simp []
   \\ irule relationTheory.RTC_RTC
   \\ qexists_tac `(FLAT rest_in, FLAT sent_so_far, s_post)`
-  \\ fs [bm_live_ffi_P_def]
+  \\ simp []
+  \\ qpat_x_assum `bm_live_ffi_P _ _ _ _ _ _ _` mp_tac
+  \\ simp [bm_live_ffi_P_def, listTheory.TAKE_APPEND1, listTheory.TAKE_LENGTH_TOO_LONG]
 QED
 
 (* ---- 5. Bare-Metal Universal Prefix Safety across ALL Zero-SVC UART Traces ---- *)
@@ -1515,44 +1544,50 @@ Theorem bm_chunks64_take_step[local]:
     TAKE (r + 1) (chunks64 inp) = TAKE r (chunks64 inp) ++ [frame] ∧
     inp = FLAT (TAKE (r + 1) (chunks64 inp)) ++ inp_after
 Proof
-  Induct_on `r`
+  PURE_REWRITE_TAC [chunks64_def]
+  \\ Induct_on `r`
   >- (
-    rpt strip_tac \\ gvs [chunks64_def]
+    rpt strip_tac \\ gvs []
     \\ `chunks_n 64 (frame ++ inp_after) = frame :: chunks_n 64 inp_after` by
          simp [Once chunks_n_def, listTheory.TAKE_APPEND1, rich_listTheory.DROP_APPEND2]
     \\ simp [])
   \\ rpt gen_tac \\ strip_tac
-  \\ fs [chunks64_def]
-  \\ `¬(LENGTH inp < 64)` by (strip_tac \\ drule_all chunks_n_lt \\ simp [])
+  \\ `¬(LENGTH inp < 64)` by (strip_tac \\ qpat_x_assum `SUC r ≤ _` mp_tac \\ simp [Once chunks_n_def])
   \\ `chunks_n 64 inp = TAKE 64 inp :: chunks_n 64 (DROP 64 inp)` by simp [Once chunks_n_def]
   \\ `TAKE (SUC r) (chunks_n 64 inp) = TAKE 64 inp :: TAKE r (chunks_n 64 (DROP 64 inp))` by
-       (pop_assum (fn th => CONV_TAC (LHS_CONV (RAND_CONV (REWR_CONV th)))) \\ simp [])
+       (qpat_assum `chunks_n 64 inp = _` (fn th => CONV_TAC (LHS_CONV (PURE_ONCE_REWRITE_CONV [th]))) \\ simp [])
   \\ `DROP 64 inp = FLAT (TAKE r (chunks_n 64 (DROP 64 inp))) ++ inp_cur` by (
-       `TAKE 64 inp ++ DROP 64 inp =
-        TAKE 64 inp ++ (FLAT (TAKE r (chunks_n 64 (DROP 64 inp))) ++ inp_cur)` by (
-         REWRITE_TAC [listTheory.TAKE_DROP]
-         \\ qpat_x_assum `inp = FLAT (TAKE (SUC r) _) ++ _`
-              (fn th => CONV_TAC (LHS_CONV (REWR_CONV th)))
-         \\ qpat_x_assum `TAKE (SUC r) _ = _`
-              (fn th => CONV_TAC (LHS_CONV (LAND_CONV (RAND_CONV (REWR_CONV th)))))
-         \\ simp [])
-       \\ fs [])
+       qspecl_then [`TAKE 64 inp`, `DROP 64 inp`,
+                    `FLAT (TAKE r (chunks_n 64 (DROP 64 inp))) ++ inp_cur`]
+         (irule o iffLR) (CONJUNCT1 listTheory.APPEND_11)
+       \\ REWRITE_TAC [listTheory.TAKE_DROP]
+       \\ qpat_assum `inp = _` (fn th => CONV_TAC (LHS_CONV (REWR_CONV th)))
+       \\ qpat_assum `TAKE (SUC r) _ = _` (fn th => CONV_TAC (LHS_CONV (PURE_ONCE_REWRITE_CONV [th])))
+       \\ simp [listTheory.APPEND_ASSOC])
   \\ `r ≤ LENGTH (chunks_n 64 (DROP 64 inp))` by (
        qpat_x_assum `SUC r ≤ _` mp_tac
-       \\ qpat_x_assum `chunks_n 64 inp = _` (fn th => ONCE_REWRITE_TAC [th]) \\ simp [])
+       \\ qpat_assum `chunks_n 64 inp = _` (fn th => ONCE_REWRITE_TAC [th]) \\ simp [])
   \\ first_x_assum (qspecl_then [`DROP 64 inp`, `inp_cur`, `frame`, `inp_after`] mp_tac)
   \\ impl_tac >- simp [] \\ strip_tac
   \\ rpt conj_tac
-  >- (qpat_x_assum `chunks_n 64 inp = _` (fn th => ONCE_REWRITE_TAC [th]) \\ simp [])
+  >- (qpat_assum `chunks_n 64 inp = _` (fn th => ONCE_REWRITE_TAC [th]) \\ simp [])
   >- (`SUC r + 1 = SUC (r + 1)` by decide_tac \\ pop_assum SUBST1_TAC
-      \\ qpat_x_assum `chunks_n 64 inp = _` (fn th => CONV_TAC (LHS_CONV (RAND_CONV (REWR_CONV th))))
+      \\ qpat_assum `chunks_n 64 inp = _` (fn th => CONV_TAC (LHS_CONV (PURE_ONCE_REWRITE_CONV [th])))
       \\ simp [])
   \\ `SUC r + 1 = SUC (r + 1)` by decide_tac \\ pop_assum SUBST1_TAC
-  \\ qpat_x_assum `chunks_n 64 inp = _` (fn th => CONV_TAC (RHS_CONV (LAND_CONV (RAND_CONV (RAND_CONV (REWR_CONV th))))))
+  \\ qpat_assum `chunks_n 64 inp = _` (fn th => CONV_TAC (RHS_CONV (PURE_ONCE_REWRITE_CONV [th])))
   \\ simp []
   \\ `TAKE 64 inp ++ DROP 64 inp = inp` by simp [listTheory.TAKE_DROP]
   \\ metis_tac [listTheory.APPEND_ASSOC]
 QED
+
+val fold_bm_abbrevs_tac : tactic =
+  qpat_assum `Abbrev (cb_begin = _)`
+    (fn th => PURE_REWRITE_TAC [GSYM (REWRITE_RULE [markerTheory.Abbrev_def] th)])
+  \\ qpat_assum `Abbrev (cb_end = _)`
+    (fn th => PURE_REWRITE_TAC [GSYM (REWRITE_RULE [markerTheory.Abbrev_def] th)])
+  \\ qpat_assum `Abbrev (bm_end = _)`
+    (fn th => PURE_REWRITE_TAC [GSYM (REWRITE_RULE [markerTheory.Abbrev_def] th)]);
 
 Theorem bm_prefix_safety_nrc[local]:
   ∀ksteps (stepf:'st -> pan_frame64 -> 'st # pan_frame64) (init:'st)
@@ -1657,29 +1692,36 @@ Proof
        \\ gen_tac
        \\ qpat_x_assum `∀j. FST (targetSem$evaluate _ _ j ms1) ≠ Error` (qspec_then `j + step_cnt` mp_tac)
        \\ simp [])
+  \\ drule bm_veneer_facts_slot \\ strip_tac
   \\ qspecl_then [`cb_begin`, `cb_end`, `bm_end`, `el1_bits_of ms1`,
                   `λk. P0 (k + LENGTH posts)`, `λk. Q0 (k + LENGTH iposts)`, `ffi0`, `s_cur`]
-       mp_tac bm_eval_step_cases
-  \\ simp [LET_THM] \\ strip_tac
-  \\ drule bm_veneer_facts_slot \\ strip_tac
-  \\ rpt (qpat_x_assum `_ ∨ _` mp_tac)
-  \\ disch_then (REPEAT_TCL DISJ_CASES_THEN assume_tac)
+       (mp_tac o SIMP_RULE std_ss [LET_THM]) bm_eval_step_cases
+  \\ impl_tac >- simp []
+  \\ strip_tac
   >- (
     (* Case 1: Normal EL1h ARM8 instruction in prog_addresses *)
-    first_x_assum drule \\ strip_tac
-    \\ Cases_on `ksteps` \\ fs []
+    qpat_x_assum `s_cur.PC ∈ bm_prog_addresses _ _ ∧ _ ⇒ _` mp_tac
+    \\ impl_tac >- simp [] \\ strip_tac
+    \\ Cases_on `ksteps` >- fs []
     \\ rename1 `NRC uart_step_rel (SUC k_rem) _ _`
-    \\ gvs [arithmeticTheory.NRC, pairTheory.EXISTS_PROD]
-    \\ drule_all uart_step_arm8_det \\ strip_tac \\ fs [] \\ rveq
-    \\ first_x_assum (qspec_then `k_rem` mp_tac) \\ impl_tac >- simp []
+    \\ qpat_x_assum `NRC uart_step_rel (SUC k_rem) _ _`
+         (strip_assume_tac o SIMP_RULE (srw_ss()) [arithmeticTheory.NRC, pairTheory.EXISTS_PROD])
+    \\ drule_all uart_step_arm8_det \\ strip_tac
+    \\ qpat_x_assum `uart_step_rel _ _` mp_tac \\ simp []
+    \\ disch_then (fn th =>
+         case CONJUNCTS th of
+           [t1, t2, t3] => SUBST_ALL_TAC t1 \\ SUBST_ALL_TAC t2 \\ SUBST_ALL_TAC t3
+         | _ => ALL_TAC)
+    \\ qpat_x_assum `∀m. m < _ ⇒ ∀stepf. _` (qspec_then `k_rem` mp_tac) \\ impl_tac >- simp []
     \\ disch_then (qspecl_then [`stepf`, `init`, `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
                                 `ms0`, `ms1`, `inp`, `r`, `inp_cur`, `out_cur`, `arm8$Next s_cur`,
                                 `inp_f`, `out_f`, `ms_f`, `posts`, `iposts`, `sent_so_far`, `step_cnt + 1`] mp_tac)
     \\ simp [LET_THM]
+    \\ fold_bm_abbrevs_tac
     \\ impl_tac
     >- (
       simp [] \\ rpt gen_tac \\ strip_tac
-      \\ qpat_assum `∀extra_in P Q. _` (qspecl_then [`extra_in`, `P`, `Q`] mp_tac)
+      \\ qpat_x_assum `∀extra_in P Q. _` (qspecl_then [`extra_in`, `P`, `Q`] mp_tac)
       \\ simp [LET_THM] \\ strip_tac
       \\ qexists_tac `ffi_cur` \\ simp []
       \\ qpat_assum `∀io P Q. _`
@@ -1695,10 +1737,14 @@ Proof
            (gen_tac \\ qpat_x_assum `∀j. FST (targetSem$evaluate _ _ j ms1) ≠ Error` (qspec_then `j + step_cnt` mp_tac) \\ simp [])
       \\ qspecl_then [`cb_begin`, `cb_end`, `bm_end`, `el1_bits_of ms1`,
                       `λk. P (k + LENGTH posts)`, `λk. Q (k + LENGTH iposts)`, `ffi_cur`, `s_cur`]
-           mp_tac bm_eval_step_cases
-      \\ simp [LET_THM] \\ strip_tac
-      \\ gen_tac
-      \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ ms1 = targetSem$evaluate _ ffi_cur _ _` (qspec_then `SUC k` mp_tac)
+           (mp_tac o SIMP_RULE std_ss [LET_THM]) bm_eval_step_cases
+      \\ impl_tac >- simp []
+      \\ disch_then (mp_tac o CONJUNCT1) \\ simp [] \\ strip_tac
+      \\ Q.X_GEN_TAC `ck_k`
+      \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ ms1 = targetSem$evaluate _ ffi_cur _ _`
+           (qspec_then `SUC ck_k` mp_tac)
+      \\ qpat_x_assum `∀k. targetSem$evaluate _ ffi_cur (SUC k) s_cur = _`
+           (fn th => ONCE_REWRITE_TAC [th])
       \\ simp [arithmeticTheory.ADD1, arithmeticTheory.ADD_CLAUSES])
     \\ simp [])
   >- (
@@ -1711,24 +1757,25 @@ Proof
                (λa. if a ∈ bm_prog_addresses cb_end bm_end then SOME (s_cur.MEM a) else NONE) = SOME bytes` by simp []
     \\ drule_all bm_install_det \\ strip_tac
     \\ drule_all bm_det_run_peel_nrc \\ strip_tac >- simp []
-    \\ first_x_assum (qspec_then `ksteps - k` mp_tac) \\ impl_tac >- decide_tac
+    \\ qpat_x_assum `∀m. m < _ ⇒ ∀stepf. _` (qspec_then `ksteps - k` mp_tac) \\ impl_tac >- decide_tac
     \\ disch_then (qspecl_then [`stepf`, `init`, `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
                                 `ms0`, `ms1`, `inp`, `r`, `inp_cur`, `out_cur`, `s'`,
                                 `inp_f`, `out_f`, `ms_f`, `posts`, `iposts ++ [s']`, `sent_so_far`, `step_cnt + 1`] mp_tac)
     \\ simp [LET_THM]
+    \\ fold_bm_abbrevs_tac
     \\ impl_tac
     >- (
       simp [] \\ rpt conj_tac >- fs [bm_install_return_ok_def] >- fs [bm_install_return_ok_def]
       >- fs [bm_install_return_ok_def]
       \\ rpt gen_tac \\ strip_tac
-      \\ qpat_assum `∀extra_in P Q. _` (qspecl_then [`extra_in`, `P`, `Q`] mp_tac)
-      \\ impl_tac >- (simp [] \\ rpt strip_tac \\ first_x_assum (qspec_then `j` mp_tac) \\ simp [rich_listTheory.EL_APPEND1])
+      \\ qpat_x_assum `∀extra_in P Q. _` (qspecl_then [`extra_in`, `P`, `Q`] mp_tac)
+      \\ impl_tac >- (simp [] \\ rpt gen_tac \\ strip_tac \\ qpat_x_assum `∀j bytes s s'. j < LENGTH iposts + 1 ⇒ _` (qspec_then `j` mp_tac) \\ simp [rich_listTheory.EL_APPEND1] \\ disch_then (fn th => simp [th]))
       \\ simp [LET_THM] \\ strip_tac
       \\ qexists_tac `ffi_cur` \\ simp []
       \\ `mk_bm_inst_if_slot cb_begin cb_end bm_end (λk. Q (k + LENGTH iposts)) 0 (bytes, s_cur) = s'` by (
            irule mk_bm_inst_if_select \\ simp []
            \\ qpat_x_assum `∀j bytes s s'. j < LENGTH iposts + 1 ⇒ _` (qspec_then `LENGTH iposts` mp_tac)
-           \\ simp [rich_listTheory.EL_LENGTH_APPEND])
+           \\ simp [rich_listTheory.EL_LENGTH_APPEND] \\ disch_then (fn th => simp [th]))
       \\ `∀k. targetSem$evaluate (bm_el1_mc (el1_bits_of ms1)
                 (bm_mc_slot cb_end bm_end [ExtCall «send64»; ExtCall «recv64»]
                    (mk_bm_ffi_if_slot cb_begin cb_end bm_end (λk. P (k + LENGTH posts)))
@@ -1748,8 +1795,11 @@ Proof
            \\ `(λk. Q (k + 1 + LENGTH iposts)) = (λk. Q (k + (LENGTH iposts + 1)))` by
                 (simp [FUN_EQ_THM] \\ gen_tac \\ AP_TERM_TAC \\ decide_tac)
            \\ fs [])
-      \\ gen_tac
-      \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ ms1 = targetSem$evaluate _ ffi_cur _ _` (qspec_then `SUC k` mp_tac)
+      \\ Q.X_GEN_TAC `ck_k`
+      \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ ms1 = targetSem$evaluate _ ffi_cur _ _`
+           (qspec_then `SUC ck_k` mp_tac)
+      \\ qpat_x_assum `∀k. targetSem$evaluate _ ffi_cur (SUC k) s_cur = _`
+           (fn th => ONCE_REWRITE_TAC [th])
       \\ simp [arithmeticTheory.ADD1, arithmeticTheory.ADD_CLAUSES])
     \\ simp [])
   >- (
@@ -1762,30 +1812,32 @@ Proof
          (λa. if a ∈ bm_prog_addresses cb_end bm_end then SOME (s_cur.MEM a) else NONE) = SOME bytes2` by simp []
     \\ imp_res_tac read_bytearray_mem_eq
     \\ drule_all bm_ffisend64_universal \\ strip_tac
+    >- simp []
     >- (
       (* Short buffer (< 65) *)
-      fs []
-      \\ first_x_assum (qspec_then `k'` mp_tac) \\ impl_tac >- simp []
+      qpat_x_assum `∀m. m < _ ⇒ ∀stepf. _` (qspec_then `k'` mp_tac) \\ impl_tac >- simp []
       \\ disch_then (qspecl_then [`stepf`, `init`, `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
                                   `ms0`, `ms1`, `inp`, `r`, `inp_cur`, `out_cur`, `s'`,
                                   `inp_f`, `out_f`, `ms_f`, `posts ++ [s']`, `iposts`, `sent_so_far`, `step_cnt + 1`] mp_tac)
       \\ simp [LET_THM]
+      \\ fold_bm_abbrevs_tac
       \\ impl_tac
       >- (
         simp [] \\ rpt conj_tac >- fs [bm_ffi_return_ok_def] >- fs [bm_ffi_return_ok_def]
         >- fs [bm_ffi_return_ok_def]
         \\ rpt gen_tac \\ strip_tac
-        \\ qpat_assum `∀extra_in P Q. _` (qspecl_then [`extra_in`, `P`, `Q`] mp_tac)
-        \\ impl_tac >- (simp [] \\ rpt strip_tac \\ first_x_assum (qspec_then `j` mp_tac) \\ simp [rich_listTheory.EL_APPEND1])
+        \\ qpat_x_assum `∀extra_in P Q. _` (qspecl_then [`extra_in`, `P`, `Q`] mp_tac)
+        \\ impl_tac >- (simp [] \\ rpt gen_tac \\ strip_tac \\ qpat_x_assum `∀j idx new_bs s s'. j < LENGTH posts + 1 ⇒ _` (qspec_then `j` mp_tac) \\ simp [rich_listTheory.EL_APPEND1] \\ disch_then (fn th => simp [th]))
         \\ simp [LET_THM] \\ strip_tac
-        \\ qspecl_then [`ffi_cur`, `bytes`, `bytes2`] mp_tac
-             (SIMP_RULE (srw_ss() ++ numSimps.ARITH_ss) [LET_THM] bm_ffi_call_send)
+        \\ qspecl_then [`ffi_cur`, `bytes`, `bytes2`]
+             (mp_tac o SIMP_RULE (srw_ss() ++ numSimps.ARITH_ss) [LET_THM]) bm_ffi_call_send
         \\ simp [] \\ strip_tac
+        \\ qpat_x_assum `ffi'.io_events = _` kall_tac
         \\ qexists_tac `ffi'` \\ simp []
         \\ `mk_bm_ffi_if_slot cb_begin cb_end bm_end (λk. P (k + LENGTH posts)) 0 (0, bytes2, s_cur) = s'` by (
              irule mk_bm_ffi_if_select \\ simp []
              \\ qpat_x_assum `∀j idx new_bs s s'. j < LENGTH posts + 1 ⇒ _` (qspec_then `LENGTH posts` mp_tac)
-             \\ simp [rich_listTheory.EL_LENGTH_APPEND])
+             \\ simp [rich_listTheory.EL_LENGTH_APPEND] \\ disch_then (fn th => simp [th]))
         \\ `∀k. targetSem$evaluate (bm_el1_mc (el1_bits_of ms1)
                   (bm_mc_slot cb_end bm_end [ExtCall «send64»; ExtCall «recv64»]
                      (mk_bm_ffi_if_slot cb_begin cb_end bm_end (λk. P (k + LENGTH posts)))
@@ -1806,17 +1858,21 @@ Proof
              \\ `(λk. P (k + 1 + LENGTH posts)) = (λk. P (k + (LENGTH posts + 1)))` by
                   (simp [FUN_EQ_THM] \\ gen_tac \\ AP_TERM_TAC \\ decide_tac)
              \\ fs [])
-        \\ gen_tac
-        \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ ms1 = targetSem$evaluate _ ffi_cur _ _` (qspec_then `SUC k` mp_tac)
+        \\ Q.X_GEN_TAC `ck_k`
+        \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ ms1 = targetSem$evaluate _ ffi_cur _ _`
+             (qspec_then `SUC ck_k` mp_tac)
+        \\ qpat_x_assum `∀k. targetSem$evaluate _ ffi_cur (SUC k) s_cur = _`
+             (fn th => ONCE_REWRITE_TAC [th])
         \\ simp [arithmeticTheory.ADD1, arithmeticTheory.ADD_CLAUSES])
       \\ simp [])
     >- (
       (* Partial mid-send UART trace: out_f = out_cur ++ chunk, chunk <= frame *)
       qabbrev_tac `frame = TAKE 64 (DROP 1 bytes2)`
-      \\ qspecl_then [`ffi0`, `bytes`, `bytes2`] mp_tac
-           (SIMP_RULE (srw_ss() ++ numSimps.ARITH_ss) [LET_THM] bm_ffi_call_send)
+      \\ qspecl_then [`ffi0`, `bytes`, `bytes2`]
+           (mp_tac o SIMP_RULE (srw_ss() ++ numSimps.ARITH_ss) [LET_THM]) bm_ffi_call_send
       \\ simp [] \\ strip_tac
-      \\ `sent_frames_of 64 «send64» ffi'.io_events = sent_so_far ++ [frame]` by simp [Abbr `frame`]
+      \\ `sent_frames_of 64 «send64» ffi'.io_events = sent_so_far ++ [frame]` by
+           (qpat_x_assum `ffi'.io_events = _` kall_tac \\ simp [Abbr `frame`])
       \\ qpat_assum `∀io P Q. _`
            (qspecl_then [`<| inputs := TAKE r (chunks64 inp); outputs := []; write_limit := NONE |>`,
                          `P0`, `Q0`] mp_tac)
@@ -1831,7 +1887,7 @@ Proof
            `step_cnt + SUC ck = ck + (step_cnt + 1)` by decide_tac \\ pop_assum SUBST1_TAC
            \\ irule targetPropsTheory.evaluate_add_clock \\ simp [])
       \\ `ffi'.io_events ≼ st_end.io_events` by (
-           qabbrev_tac `s_p = mk_bm_ffi_if_slot cb_begin cb_end bm_end (λk. P0 (k + LENGTH posts)) 0 (0, new_bs, s_cur)`
+           qabbrev_tac `s_p = mk_bm_ffi_if_slot cb_begin cb_end bm_end (λk. P0 (k + LENGTH posts)) 0 (0, 0w :: DROP 1 bytes2, s_cur)`
            \\ `targetSem$evaluate (bm_el1_mc (el1_bits_of ms1)
                  (bm_mc_slot cb_end bm_end [ExtCall «send64»; ExtCall «recv64»]
                     (mk_bm_ffi_if_slot cb_begin cb_end bm_end (λk. P0 (k + LENGTH posts)))
@@ -1847,7 +1903,7 @@ Proof
                       targetSemTheory.apply_oracle_def, miscTheory.find_index_def,
                       targetSemTheory.read_ffi_bytearrays_def, targetSemTheory.read_ffi_bytearray_def,
                       Abbr `s_p`]
-                \\ `s_cur.PC ∉ bm_prog_addresses cb_end bm_end` by metis_tac [] \\ simp [])
+                \\ `s_cur.PC ∉ bm_prog_addresses cb_end bm_end` by metis_tac [] \\ fs [])
            \\ qspecl_then [`bm_el1_mc (el1_bits_of ms1)
                              (bm_mc_slot cb_end bm_end [ExtCall «send64»; ExtCall «recv64»]
                                 (shift_seq 1 (mk_bm_ffi_if_slot cb_begin cb_end bm_end (λk. P0 (k + LENGTH posts))))
@@ -1855,7 +1911,7 @@ Proof
                            `ffi'`, `ck`, `s_p`] mp_tac targetPropsTheory.evaluate_io_events_mono
            \\ pop_assum (fn th =>
                 qpat_x_assum `∀k. targetSem$evaluate _ _ _ ms1 = targetSem$evaluate _ ffi0 k _`
-                  (fn th2 => simp [SYM th, GSYM th2])))
+                  (fn th2 => fs [SYM th, GSYM th2])))
       \\ `sent_so_far ++ [frame] ≼ SND (frame64_run stepf init (TAKE r (chunks64 inp)))` by (
            drule bm_sent_frames_prefix \\ simp [])
       \\ `sent_so_far ++ [frame] ≼ SND (frame64_run stepf init (chunks64 inp))` by (
@@ -1869,30 +1925,32 @@ Proof
       \\ simp [bm_flat_prefix])
     \\ (* Full 64B frame sent *)
        qabbrev_tac `frame = TAKE 64 (DROP 1 bytes2)`
-    \\ first_x_assum (qspec_then `k'` mp_tac) \\ impl_tac >- simp []
+    \\ qpat_x_assum `∀m. m < _ ⇒ ∀stepf. _` (qspec_then `k'` mp_tac) \\ impl_tac >- simp []
     \\ disch_then (qspecl_then [`stepf`, `init`, `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
                                 `ms0`, `ms1`, `inp`, `r`, `inp_cur`, `out_cur ++ frame`, `s'`,
                                 `inp_f`, `out_f`, `ms_f`, `posts ++ [s']`, `iposts`, `sent_so_far ++ [frame]`, `step_cnt + 1`] mp_tac)
     \\ simp [LET_THM, listTheory.FLAT_APPEND]
+    \\ fold_bm_abbrevs_tac
     \\ impl_tac
     >- (
       simp [] \\ rpt conj_tac >- fs [bm_ffi_return_ok_def] >- fs [bm_ffi_return_ok_def]
       >- fs [bm_ffi_return_ok_def]
       \\ rpt gen_tac \\ strip_tac
-      \\ qpat_assum `∀extra_in P Q. _` (qspecl_then [`extra_in`, `P`, `Q`] mp_tac)
-      \\ impl_tac >- (simp [] \\ rpt strip_tac \\ first_x_assum (qspec_then `j` mp_tac) \\ simp [rich_listTheory.EL_APPEND1])
+      \\ qpat_x_assum `∀extra_in P Q. _` (qspecl_then [`extra_in`, `P`, `Q`] mp_tac)
+      \\ impl_tac >- (simp [] \\ rpt gen_tac \\ strip_tac \\ qpat_x_assum `∀j idx new_bs s s'. j < LENGTH posts + 1 ⇒ _` (qspec_then `j` mp_tac) \\ simp [rich_listTheory.EL_APPEND1] \\ disch_then (fn th => simp [th]))
       \\ simp [LET_THM] \\ strip_tac
-      \\ qspecl_then [`ffi_cur`, `bytes`, `bytes2`] mp_tac
-           (SIMP_RULE (srw_ss() ++ numSimps.ARITH_ss) [LET_THM] bm_ffi_call_send)
+      \\ qspecl_then [`ffi_cur`, `bytes`, `bytes2`]
+           (mp_tac o SIMP_RULE (srw_ss() ++ numSimps.ARITH_ss) [LET_THM]) bm_ffi_call_send
       \\ simp [] \\ strip_tac
-      \\ `new_bs = 0w :: DROP 1 bytes2 ∧
+      \\ qpat_x_assum `ffi'.io_events = _` kall_tac
+      \\ `sent_frames_of 64 «send64» ffi'.io_events = sent_so_far ++ [frame] ∧
           ffi'.ffi_state = <| inputs := extra_in; outputs := sent_so_far ++ [frame]; write_limit := NONE |>` by
            fs [Abbr `frame`, frame_io_component_equality]
       \\ qexists_tac `ffi'` \\ simp [Abbr `frame`]
       \\ `mk_bm_ffi_if_slot cb_begin cb_end bm_end (λk. P (k + LENGTH posts)) 0 (0, 0w :: DROP 1 bytes2, s_cur) = s'` by (
            irule mk_bm_ffi_if_select \\ simp []
            \\ qpat_x_assum `∀j idx new_bs s s'. j < LENGTH posts + 1 ⇒ _` (qspec_then `LENGTH posts` mp_tac)
-           \\ simp [rich_listTheory.EL_LENGTH_APPEND])
+           \\ simp [rich_listTheory.EL_LENGTH_APPEND] \\ disch_then (fn th => simp [th]))
       \\ `∀k. targetSem$evaluate (bm_el1_mc (el1_bits_of ms1)
                 (bm_mc_slot cb_end bm_end [ExtCall «send64»; ExtCall «recv64»]
                    (mk_bm_ffi_if_slot cb_begin cb_end bm_end (λk. P (k + LENGTH posts)))
@@ -1913,8 +1971,11 @@ Proof
            \\ `(λk. P (k + 1 + LENGTH posts)) = (λk. P (k + (LENGTH posts + 1)))` by
                 (simp [FUN_EQ_THM] \\ gen_tac \\ AP_TERM_TAC \\ decide_tac)
            \\ fs [])
-      \\ gen_tac
-      \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ ms1 = targetSem$evaluate _ ffi_cur _ _` (qspec_then `SUC k` mp_tac)
+      \\ Q.X_GEN_TAC `ck_k`
+      \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ ms1 = targetSem$evaluate _ ffi_cur _ _`
+           (qspec_then `SUC ck_k` mp_tac)
+      \\ qpat_x_assum `∀k. targetSem$evaluate _ ffi_cur (SUC k) s_cur = _`
+           (fn th => ONCE_REWRITE_TAC [th])
       \\ simp [arithmeticTheory.ADD1, arithmeticTheory.ADD_CLAUSES])
     \\ simp [])
   \\ (* Case 5: ffirecv64 veneer *)
@@ -1929,26 +1990,28 @@ Proof
   >- simp []
   >- (
     (* Short buffer (< 65) *)
-    first_x_assum (qspec_then `k'` mp_tac) \\ impl_tac >- simp []
+    qpat_x_assum `∀m. m < _ ⇒ ∀stepf. _` (qspec_then `k'` mp_tac) \\ impl_tac >- simp []
     \\ disch_then (qspecl_then [`stepf`, `init`, `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
                                 `ms0`, `ms1`, `inp`, `r`, `inp_cur`, `out_cur`, `s'`,
                                 `inp_f`, `out_f`, `ms_f`, `posts ++ [s']`, `iposts`, `sent_so_far`, `step_cnt + 1`] mp_tac)
     \\ simp [LET_THM]
+    \\ fold_bm_abbrevs_tac
     \\ impl_tac
     >- (
       simp [] \\ rpt conj_tac >- fs [bm_ffi_return_ok_def] >- fs [bm_ffi_return_ok_def]
       >- fs [bm_ffi_return_ok_def]
       \\ rpt gen_tac \\ strip_tac
-      \\ qpat_assum `∀extra_in P Q. _` (qspecl_then [`extra_in`, `P`, `Q`] mp_tac)
-      \\ impl_tac >- (simp [] \\ rpt strip_tac \\ first_x_assum (qspec_then `j` mp_tac) \\ simp [rich_listTheory.EL_APPEND1])
+      \\ qpat_x_assum `∀extra_in P Q. _` (qspecl_then [`extra_in`, `P`, `Q`] mp_tac)
+      \\ impl_tac >- (simp [] \\ rpt gen_tac \\ strip_tac \\ qpat_x_assum `∀j idx new_bs s s'. j < LENGTH posts + 1 ⇒ _` (qspec_then `j` mp_tac) \\ simp [rich_listTheory.EL_APPEND1] \\ disch_then (fn th => simp [th]))
       \\ simp [LET_THM] \\ strip_tac
       \\ qspecl_then [`ffi_cur`, `bytes`, `bytes2`] mp_tac bm_ffi_call_recv
       \\ simp [] \\ strip_tac
+      \\ qpat_x_assum `ffi'.io_events = _` kall_tac
       \\ qexists_tac `ffi'` \\ simp []
       \\ `mk_bm_ffi_if_slot cb_begin cb_end bm_end (λk. P (k + LENGTH posts)) 0 (1, bytes2, s_cur) = s'` by (
            irule mk_bm_ffi_if_select \\ simp []
            \\ qpat_x_assum `∀j idx new_bs s s'. j < LENGTH posts + 1 ⇒ _` (qspec_then `LENGTH posts` mp_tac)
-           \\ simp [rich_listTheory.EL_LENGTH_APPEND])
+           \\ simp [rich_listTheory.EL_LENGTH_APPEND] \\ disch_then (fn th => simp [th]))
       \\ `∀k. targetSem$evaluate (bm_el1_mc (el1_bits_of ms1)
                 (bm_mc_slot cb_end bm_end [ExtCall «send64»; ExtCall «recv64»]
                    (mk_bm_ffi_if_slot cb_begin cb_end bm_end (λk. P (k + LENGTH posts)))
@@ -1969,36 +2032,39 @@ Proof
            \\ `(λk. P (k + 1 + LENGTH posts)) = (λk. P (k + (LENGTH posts + 1)))` by
                 (simp [FUN_EQ_THM] \\ gen_tac \\ AP_TERM_TAC \\ decide_tac)
            \\ fs [])
-      \\ gen_tac
-      \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ ms1 = targetSem$evaluate _ ffi_cur _ _` (qspec_then `SUC k` mp_tac)
+      \\ Q.X_GEN_TAC `ck_k`
+      \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ ms1 = targetSem$evaluate _ ffi_cur _ _`
+           (qspec_then `SUC ck_k` mp_tac)
+      \\ qpat_x_assum `∀k. targetSem$evaluate _ ffi_cur (SUC k) s_cur = _`
+           (fn th => ONCE_REWRITE_TAC [th])
       \\ simp [arithmeticTheory.ADD1, arithmeticTheory.ADD_CLAUSES])
     \\ simp [])
   \\ (* Full 64B frame received *)
      drule_all bm_chunks64_take_step \\ strip_tac
-  \\ first_x_assum (qspec_then `k'` mp_tac) \\ impl_tac >- simp []
+  \\ qpat_x_assum `∀m. m < _ ⇒ ∀stepf. _` (qspec_then `k'` mp_tac) \\ impl_tac >- simp []
   \\ disch_then (qspecl_then [`stepf`, `init`, `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
                               `ms0`, `ms1`, `inp`, `r + 1`, `inp_after`, `out_cur`, `s'`,
                               `inp_f`, `out_f`, `ms_f`, `posts ++ [s']`, `iposts`, `sent_so_far`, `step_cnt + 1`] mp_tac)
   \\ simp [LET_THM]
+  \\ fold_bm_abbrevs_tac
   \\ impl_tac
   >- (
     simp [] \\ rpt conj_tac >- fs [bm_ffi_return_ok_def] >- fs [bm_ffi_return_ok_def]
     >- fs [bm_ffi_return_ok_def]
     \\ rpt gen_tac \\ strip_tac
-    \\ qpat_assum `∀extra_in P Q. _` (qspecl_then [`frame :: extra_in`, `P`, `Q`] mp_tac)
-    \\ impl_tac >- (simp [] \\ rpt strip_tac \\ first_x_assum (qspec_then `j` mp_tac) \\ simp [rich_listTheory.EL_APPEND1])
+    \\ qpat_x_assum `∀extra_in P Q. _` (qspecl_then [`frame :: extra_in`, `P`, `Q`] mp_tac)
+    \\ impl_tac >- (simp [] \\ rpt gen_tac \\ strip_tac \\ qpat_x_assum `∀j idx new_bs s s'. j < LENGTH posts + 1 ⇒ _` (qspec_then `j` mp_tac) \\ simp [rich_listTheory.EL_APPEND1] \\ disch_then (fn th => simp [th]))
     \\ simp [LET_THM] \\ strip_tac
     \\ qspecl_then [`ffi_cur`, `bytes`, `bytes2`] mp_tac bm_ffi_call_recv
     \\ simp [] \\ strip_tac
-    \\ `new_bs = 0w :: frame ++ DROP 65 bytes2 ∧
-        ffi'.ffi_state = <| inputs := extra_in; outputs := sent_so_far; write_limit := NONE |>` by
-         (qpat_x_assum `∀f fs. _` (qspecl_then [`frame`, `extra_in`] mp_tac)
-          \\ simp [frame_io_component_equality])
+    \\ qpat_x_assum `ffi'.io_events = _` kall_tac
+    \\ `ffi'.ffi_state = <| inputs := extra_in; outputs := sent_so_far; write_limit := NONE |>` by
+         fs [frame_io_component_equality]
     \\ qexists_tac `ffi'` \\ simp []
     \\ `mk_bm_ffi_if_slot cb_begin cb_end bm_end (λk. P (k + LENGTH posts)) 0 (1, 0w :: frame ++ DROP 65 bytes2, s_cur) = s'` by (
          irule mk_bm_ffi_if_select \\ simp []
          \\ qpat_x_assum `∀j idx new_bs s s'. j < LENGTH posts + 1 ⇒ _` (qspec_then `LENGTH posts` mp_tac)
-         \\ simp [rich_listTheory.EL_LENGTH_APPEND])
+         \\ simp [rich_listTheory.EL_LENGTH_APPEND] \\ disch_then (fn th => simp [th]))
     \\ `∀k. targetSem$evaluate (bm_el1_mc (el1_bits_of ms1)
               (bm_mc_slot cb_end bm_end [ExtCall «send64»; ExtCall «recv64»]
                  (mk_bm_ffi_if_slot cb_begin cb_end bm_end (λk. P (k + LENGTH posts)))
@@ -2019,10 +2085,13 @@ Proof
          \\ `(λk. P (k + 1 + LENGTH posts)) = (λk. P (k + (LENGTH posts + 1)))` by
               (simp [FUN_EQ_THM] \\ gen_tac \\ AP_TERM_TAC \\ decide_tac)
          \\ fs [])
-    \\ gen_tac
+    \\ Q.X_GEN_TAC `ck_k`
     \\ `TAKE r (chunks64 inp) ++ [frame] ++ extra_in = TAKE r (chunks64 inp) ++ frame :: extra_in` by
          REWRITE_TAC [GSYM listTheory.APPEND_ASSOC, listTheory.APPEND]
-    \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ ms1 = targetSem$evaluate _ ffi_cur _ _` (qspec_then `SUC k` mp_tac)
+    \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ ms1 = targetSem$evaluate _ ffi_cur _ _`
+         (qspec_then `SUC ck_k` mp_tac)
+    \\ qpat_x_assum `∀k. targetSem$evaluate _ ffi_cur (SUC k) s_cur = _`
+         (fn th => ONCE_REWRITE_TAC [th])
     \\ simp [arithmeticTheory.ADD1, arithmeticTheory.ADD_CLAUSES])
   \\ simp []
 QED
@@ -2032,10 +2101,12 @@ QED
 Theorem chunks64_FLAT:
   ∀fs. EVERY (λf. LENGTH f = 64) fs ⇒ chunks64 (FLAT fs) = fs
 Proof
-  Induct \\ simp [chunks64_def]
-  >- simp [Once chunks_n_def]
+  Induct
+  >- simp [chunks64_def, Once chunks_n_def]
   \\ rpt strip_tac
-  \\ simp [Once chunks_n_def, listTheory.TAKE_APPEND1, rich_listTheory.DROP_APPEND2]
+  \\ fs [chunks64_def]
+  \\ simp [Once chunks_n_def, listTheory.TAKE_APPEND1,
+           listTheory.TAKE_LENGTH_TOO_LONG, rich_listTheory.DROP_APPEND2]
 QED
 
 Theorem pan_bm_frame64_kernel_compose:
@@ -2131,9 +2202,10 @@ Proof
                       `ms0`, `ms1`, `inp`, `0`, `inp`, `[]`, `ms1`, `inp_f`, `out_f`, `ms_f`,
                       `[]`, `[]`, `[]`, `0`] mp_tac bm_prefix_safety_nrc
       \\ simp [LET_THM]
+      \\ fold_bm_abbrevs_tac
       \\ impl_tac
       >- (
-        rpt conj_tac \\ TRY (first_assum ACCEPT_TAC) \\ simp []
+        (rpt conj_tac \\ TRY (first_assum ACCEPT_TAC) \\ simp [])
         >- (
           rpt strip_tac \\ simp [LET_THM]
           \\ qpat_assum `∀mem io. _` (qspecl_then [`ms1.MEM`, `io`] mp_tac)
@@ -2174,12 +2246,10 @@ Proof
          \\ simp [frame64_ffi_def, ffiTheory.initial_ffi_state_def, sent_frames_of_def])
     \\ strip_tac
     \\ qexists_tac `s_wait` \\ simp []
-    \\ `sent_frames_of 64 «send64» st_end.io_events = SND (frame64_run stepf init fs)` by
-         fs [limit_frames_def]
-    \\ pop_assum (fn th => fs [th])
-    \\ irule relationTheory.RTC_RTC
+    \\ irule relationTheory.RTC_TRANS
     \\ qexists_tac `(FLAT fs, [], ms1)`
-    \\ simp []
-    \\ irule bm_det_run_imp_rtc \\ qexists_tac `49` \\ simp [])
-  \\ irule bm_slot_nonvacuous \\ simp []
+    \\ conj_tac
+    >- (irule bm_det_run_imp_rtc \\ qexists_tac `49` \\ simp [])
+    \\ fs [limit_frames_def])
+  \\ MATCH_MP_TAC bm_slot_nonvacuous \\ simp []
 QED
