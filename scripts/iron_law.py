@@ -507,6 +507,14 @@ def verify_pinned_specs(
     ]
     if m["target_mode"].startswith("baremetal"):
         required_targets.append((rt_linux / "panShimSpecScript.sml").resolve())
+    if m.get("compiler_dir"):
+        comp_dir = inside(root, m["compiler_dir"])
+        required_targets.extend(
+            [
+                (comp_dir / "hol2panV2CoreScript.sml").resolve(),
+                (comp_dir / "hol2panArenaScript.sml").resolve(),
+            ]
+        )
     if len(entries) < len(required_targets):
         return f"SPEC_HASH_FILE_MALFORMED (expected >= {len(required_targets)} pinned spec files, got {len(entries)})"
     for req in required_targets:
@@ -525,10 +533,13 @@ def verify_pinned_specs(
 def scan_forbidden_sources(root: Path, hol_dirs: list[Path]) -> str | None:
     hol_dir_set = {d.resolve() for d in hol_dirs}
     dirs = list(hol_dirs)
-    for sub in ("src", "targets"):
-        p = root / sub
-        if p.is_dir() and p not in dirs:
-            dirs.append(p)
+    for sub in ("src", "compiler", "targets"):
+        p = (root / sub).resolve()
+        if p.is_dir():
+            if sub == "compiler":
+                hol_dir_set.add(p)
+            if p not in dirs:
+                dirs.append(p)
     seen: set[Path] = set()
     for base in dirs:
         for f in sorted(base.rglob("*")):
@@ -658,6 +669,13 @@ def main(argv: list[str]) -> int:
         hol_dir = inside(root, m["holmake_dir"])
         rt_hol_dir = inside(root, m["runtime_holmake_dir"])
         spec_dir = inside(root, m["spec_dir"]) if m.get("spec_dir") else hol_dir
+        expected_compiler_dir = (root / "compiler").resolve()
+        if m.get("compiler_dir"):
+            compiler_dir = inside(root, m["compiler_dir"])
+            if compiler_dir != expected_compiler_dir:
+                raise ValueError(f"compiler_dir must be 'compiler', got {m['compiler_dir']!r}")
+        else:
+            compiler_dir = None
         src_dir = inside(root, "src")
         binary = inside(root, m["binary"])
         hash_file = inside(root, m["hash_file"])
@@ -678,12 +696,15 @@ def main(argv: list[str]) -> int:
         src_dir,
         (root / "targets" / "linux_arm64" / "hol4").resolve(),
         (root / "targets" / "baremetal_arm64" / "hol4").resolve(),
+        (root / "compiler").resolve(),
         rt_hol_dir,
         spec_dir,
         hol_dir,
     ):
         if d.is_dir() and d not in hol_dirs:
             hol_dirs.append(d)
+    if compiler_dir is not None and not compiler_dir.is_dir():
+        return fail("COMPILER_DIR_MISSING")
     bad_src = scan_forbidden_sources(root, hol_dirs)
     if bad_src:
         return fail(bad_src)
@@ -703,6 +724,9 @@ def main(argv: list[str]) -> int:
             if p.is_file():
                 p.unlink()
 
+    if compiler_dir is not None:
+        clean_theory_objs(compiler_dir, "hol2panV2Core")
+        clean_theory_objs(compiler_dir, "hol2panArena")
     clean_theory_objs(spec_dir, m["spec_theory"])
     clean_theory_objs(spec_dir, m["prog_theory"])
     clean_theory_objs(spec_dir, m["compile_theory"])
@@ -715,6 +739,8 @@ def main(argv: list[str]) -> int:
     if linux_rt.is_dir() and linux_rt != rt_hol_dir:
         build_seq.append((linux_rt, "LINUX_RUNTIME"))
     build_seq.append((rt_hol_dir, "RUNTIME"))
+    if compiler_dir is not None:
+        build_seq.append((compiler_dir, "COMPILER"))
     if spec_dir != hol_dir:
         build_seq.append((spec_dir, "SPEC"))
     build_seq.append((hol_dir, "KERNEL"))
@@ -769,6 +795,7 @@ def main(argv: list[str]) -> int:
                 "HOL2PAN_AUDIT_SHIM_THY": m["shim_theory"],
                 "HOL2PAN_AUDIT_OUT_DIR": str(out_dir),
                 "HOL2PAN_AUDIT_NONCE": audit_nonce,
+                "HOL2PAN_AUDIT_COMPILER": "1" if compiler_dir is not None else "0",
             }
         )
         hol_cmd = [hol_bin, "--zero"]

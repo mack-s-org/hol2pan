@@ -1,0 +1,19 @@
+INCLUDES = $(CAKEMLDIR)/pancake \
+  $(CAKEMLDIR)/pancake/semantics \
+  $(CAKEMLDIR)/pancake/proofs \
+  $(CAKEMLDIR)/compiler/backend \
+  $(CAKEMLDIR)/compiler/backend/arm8 \
+  $(CAKEMLDIR)/compiler/backend/arm8/proofs \
+  $(CAKEMLDIR)/compiler/backend/cv_compute \
+  $(CAKEMLDIR)/compiler/backend/proofs \
+  $(CAKEMLDIR)/compiler/backend/semantics \
+  $(CAKEMLDIR)/compiler/encoders/arm8 \
+  $(CAKEMLDIR)/compiler/encoders/arm8/proofs \
+  $(CAKEMLDIR)/compiler/encoders/asm \
+  $(CAKEMLDIR)/cv_translator \
+  $(CAKEMLDIR)/misc \
+  $(CAKEMLDIR)/semantics/ffi \
+  ../../../src \
+  ../../../compiler \
+  ../../../targets/linux_arm64/hol4
+HOLHEAP = $(CAKEMLDIR)/cv_translator/cake_compile_heap

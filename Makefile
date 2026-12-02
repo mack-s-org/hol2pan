@@ -21,7 +21,7 @@ TIMEOUT ?= gtimeout
 BASE_HEAP    = $(CAKEMLDIR)/cv_translator/cake_compile_heap
 FACTORY_HEAP = $(CURDIR)/hol2pan_factory.heap
 
-.PHONY: pancake-prereqs factory-heap core targets examples gate test-fast clean-heap
+.PHONY: pancake-prereqs factory-heap core targets compiler examples examples-v2 gate gate-v2 gate-all test-fast test-v2 clean-heap
 
 pancake-prereqs:
 	cd $(CAKEMLDIR)/pancake && $(TIMEOUT) 1200 $(HOLMAKE) --qof -j 1 pan_to_targetTheory.uo
@@ -41,12 +41,21 @@ targets: core
 	cd targets/linux_arm64/hol4 && $(TIMEOUT) 1800 $(HOLMAKE) --qof -j 1 --no_prereqs
 	cd targets/baremetal_arm64/hol4 && $(TIMEOUT) 1800 $(HOLMAKE) --qof -j 1 --no_prereqs
 
+compiler: targets
+	cd compiler && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
+
 examples: targets
 	cd examples/01_clamp16/hol4 && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
 	cd examples/01_actuator_clamp/hol4 && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
 	cd examples/01_actuator_clamp/baremetal/hol4 && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
 	cd examples/02_guardrail_cap/hol4 && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
 	cd examples/03_sha256_pow_tarpit/hol4 && $(TIMEOUT) 1200 $(HOLMAKE) --qof -j 1 --no_prereqs
+
+examples-v2: compiler
+	cd examples/04_auto_clamp_guardrail/hol4 && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
+	cd examples/04_auto_clamp_guardrail/baremetal/hol4 && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
+	cd examples/05_bounded_tx_arena/hol4 && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
+	cd examples/06_auth_frame_cell/hol4 && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
 
 gate:
 	python3 scripts/iron_law.py --manifest examples/01_clamp16/GATE.manifest
@@ -55,8 +64,19 @@ gate:
 	python3 scripts/iron_law.py --manifest examples/02_guardrail_cap/GATE.manifest
 	python3 scripts/iron_law.py --manifest examples/03_sha256_pow_tarpit/GATE.manifest
 
+gate-v2:
+	python3 scripts/iron_law.py --manifest examples/04_auto_clamp_guardrail/GATE.manifest
+	python3 scripts/iron_law.py --manifest examples/04_auto_clamp_guardrail/baremetal/GATE.manifest
+	python3 scripts/iron_law.py --manifest examples/05_bounded_tx_arena/GATE.manifest
+	python3 scripts/iron_law.py --manifest examples/06_auth_frame_cell/GATE.manifest
+
+gate-all: gate gate-v2
+
 test-fast:
 	python3 scripts/tests/test_hol2pan_gate.py
+
+test-v2:
+	python3 scripts/tests/test_hol2pan_v2.py
 
 clean-heap:
 	rm -f "$(FACTORY_HEAP)"
