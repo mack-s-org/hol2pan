@@ -27,15 +27,16 @@ Theorem clamp16_kernel_correct:
              rmc.target = arm8_target_real (bits_of ms0) ∧
              ¬machine_sem rmc (frame16_ffi io) ms1 Fail) ∧
       (∀inp:word8 list.
-         ∃inp_f out_f ms_f exit_code.
+         ∃inp_f out_f ms_f.
            RTC (whole_step svc_read_noerr_rel svc_write_noerr_rel)
              (inp, [], ms0) (inp_f, out_f, ms_f) ∧
-           svc_exit_group_rel exit_code ms_f) ∧
+           svc_exit_group_rel 0w ms_f ∧
+           out_f = clamp16_run inp) ∧
       (∀(inp:word8 list) inp_f out_f ms_f exit_code.
          RTC (whole_step svc_read_rel svc_write_rel)
            (inp, [], ms0) (inp_f, out_f, ms_f) ∧
          svc_exit_group_rel exit_code ms_f ⇒
-           (exit_code = 0w ∨ exit_code = 1w ∨ exit_code = 2w) ∧
+           (exit_code = 0w ∨ exit_code = 1w) ∧
            list$isPREFIX out_f (clamp16_run inp)) ∧
       (∀(inp:word8 list) inp_f out_f ms_f exit_code.
          RTC (whole_step svc_read_noerr_rel svc_write_noerr_rel)

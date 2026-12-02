@@ -1,6 +1,6 @@
 /*
  * hol2pan Zero-GC Raw Linux AArch64 16-Byte Frame Syscall & Startup Shim
- * (Zero libc, Zero C, Zero GC, Fixed _start = 0x00410000, 80 words = 320 bytes)
+ * (Zero libc, Zero C, Zero GC, Fixed _start = 0x00420000, 110 words = 440 bytes)
  *
  * Strictly 3 Linux AArch64 syscalls:
  *   __NR_read       = 63 (fd 0, stdin)
@@ -121,14 +121,54 @@ cml_exit:
     b       .Lexit_trap
 .size cml_exit, . - cml_exit
 
+/*
+ * cml_install: Overlap-safe byte copy with immutable shim/veneer guard.
+ * Preserves [0x00400000, 0x004000B0) and [0x00420000, 0x00420200), writes
+ * x1 bytes from [x0] to [x2], returns x0 = x2. Zero SVC #0.
+ */
 .globl cml_install
 .type cml_install, @function
 cml_install:
-    mov     x0, #2
-    mov     x8, #94
-    svc     #0
-.Linst_trap:
-    b       .Linst_trap
+    cbz     x1, .Linst_done
+    movz    x12, #0x0040, lsl #16
+    movz    x13, #0x0042, lsl #16
+    sub     x9, x2, x0
+    cmp     x9, x1
+    b.lo    .Linst_back
+    mov     x9, #0
+.Linst_fwd:
+    ldrb    w10, [x0, x9]
+    add     x11, x2, x9
+    sub     x14, x11, x12
+    cmp     x14, #0xB0
+    b.lo    .Linst_fwd_next
+    sub     x14, x11, x13
+    cmp     x14, #0x200
+    b.lo    .Linst_fwd_next
+    strb    w10, [x11]
+.Linst_fwd_next:
+    add     x9, x9, #1
+    cmp     x9, x1
+    b.lo    .Linst_fwd
+    b       .Linst_done
+.Linst_back:
+    mov     x9, x1
+.Linst_bwd:
+    sub     x9, x9, #1
+    ldrb    w10, [x0, x9]
+    add     x11, x2, x9
+    sub     x14, x11, x12
+    cmp     x14, #0xB0
+    b.lo    .Linst_bwd_next
+    sub     x14, x11, x13
+    cmp     x14, #0x200
+    b.lo    .Linst_bwd_next
+    strb    w10, [x11]
+.Linst_bwd_next:
+    cbnz    x9, .Linst_bwd
+.Linst_done:
+    mov     x0, x2
+    ret
 .size cml_install, . - cml_install
 
 .globl pan_shim_end

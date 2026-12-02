@@ -572,7 +572,7 @@ fun trans_prog s_tm env out_str tm : int * term * thm =
           val sh1_th = ISPEC rhs1 (#shape_of_thm info1)
           val combined = MATCH_MP hol2panCoreTheory.prog_let_exp_rule
                            (LIST_CONJ [neq_th, th1, sh1_th, th2_c])
-          val final_th = REWRITE_RULE [let_eq_th] combined
+          val final_th = CONV_RULE (RAND_CONV (PURE_ONCE_REWRITE_CONV [let_eq_th])) combined
           val p_tm = list_mk_comb (``panLang$Dec``, [mk_mlstr tmp_str, #shape_tm info1, e1_tm, p2_tm])
         in (k2, p_tm, final_th) end
       else
@@ -613,7 +613,7 @@ fun trans_prog s_tm env out_str tm : int * term * thm =
                            (LIST_CONJ [neq_th, #no_named_thm info1, sh1_th, th1_gen, th2_clean])
           val k_total = k1 + k2
           val combined_k = CONV_RULE (RATOR_CONV (RATOR_CONV (RATOR_CONV (RATOR_CONV (RAND_CONV numLib.REDUCE_CONV))))) combined
-          val final_th = REWRITE_RULE [let_eq_th] combined_k
+          val final_th = CONV_RULE (RAND_CONV (PURE_ONCE_REWRITE_CONV [let_eq_th])) combined_k
           val p_tm = rand (rator (rator (concl final_th)))
         in (k_total, p_tm, final_th) end
     end
@@ -628,7 +628,7 @@ fun trans_prog s_tm env out_str tm : int * term * thm =
           val lifted = boolSyntax.mk_let (mk_abs (cv, boolSyntax.mk_cond (cv, t1_tm, t2_tm)), c_tm)
           val eq_th = SYM (BETA_RULE (ISPECL [mk_abs (cv, boolSyntax.mk_cond (cv, t1_tm, t2_tm)), c_tm] boolTheory.LET_THM))
           val (k, p_tm, th) = trans_prog s_tm env out_str lifted
-        in (k, p_tm, REWRITE_RULE [SYM eq_th] th) end
+        in (k, p_tm, CONV_RULE (RAND_CONV (PURE_ONCE_REWRITE_CONV [SYM eq_th])) th) end
       else
         let
           val (ce_tm, c_th) = trans_pure s_tm env c_tm
@@ -694,7 +694,7 @@ fun trans_prog s_tm env out_str tm : int * term * thm =
       val st_var = mk_var (fresh_name "_st_loop", state_ty)
       val env_step = (y_var, avar, info_acc) :: env
       val (k_step, p_step, th_step_raw) = trans_prog st_var env_step avar step_body
-      val th_step_eq = PURE_ONCE_REWRITE_RULE [step_app_eq] th_step_raw
+      val th_step_eq = CONV_RULE (RAND_CONV (PURE_ONCE_REWRITE_CONV [step_app_eq])) th_step_raw
       val u_var = mk_var ("u", ``:panLang$varname``)
       val frame_h = ``∀u. u ≠ ^(mk_mlstr cvar) ∧ u ≠ ^(mk_mlstr avar) ⇒ finite_map$FLOOKUP ^(st_var).locals u = finite_map$FLOOKUP ^(s_tm).locals u``
       val same_h = list_mk_icomb (``hol2panCore$same_non_locals``, [st_var, s_tm])
@@ -741,7 +741,7 @@ fun trans_prog s_tm env out_str tm : int * term * thm =
             val lifted = boolSyntax.mk_let (mk_abs (tv, body_tm), bad_arg)
             val eq_th = SYM (BETA_RULE (ISPECL [mk_abs (tv, body_tm), bad_arg] boolTheory.LET_THM))
             val (k, p_tm, th) = trans_prog s_tm env out_str lifted
-          in (k, p_tm, REWRITE_RULE [SYM eq_th] th) end
+          in (k, p_tm, CONV_RULE (RAND_CONV (PURE_ONCE_REWRITE_CONV [SYM eq_th])) th) end
       | NONE =>
           let
             val arg_res = map (trans_pure s_tm env) args
@@ -814,7 +814,7 @@ fun trans_prog s_tm env out_str tm : int * term * thm =
             val lifted = boolSyntax.mk_let (mk_abs (tv, body_tm), sub)
             val eq_th = SYM (BETA_RULE (ISPECL [mk_abs (tv, body_tm), sub] boolTheory.LET_THM))
             val (k, p_tm, th) = trans_prog s_tm env out_str lifted
-          in (k, p_tm, REWRITE_RULE [SYM eq_th] th) end
+          in (k, p_tm, CONV_RULE (RAND_CONV (PURE_ONCE_REWRITE_CONV [SYM eq_th])) th) end
       | NONE =>
           failwith ("hol2panExp: unsupported term form " ^ hol2panCheck.tm_str tm)
     end;

@@ -9,7 +9,8 @@
        setting SP_EL1 = 0x400D0000 (16-byte aligned) and initializing CakeML heap/stack headers.
     2. Universal safety + constructive liveness proofs for PL011 UART0 MMIO `ffirecv64`
        and `ffisend64` (arbitrary UARTFR busy polling + zero SVC #0).
-    3. Universal TX-silence proofs for bare-metal `cml_exit` / `cml_install` halt spins.
+    3. Universal TX-silence proof for bare-metal `cml_exit` halt spin and exact
+       overlap-safe guarded-copy proof (`bm_install_det`) for 34-word `cml_install`.
     4. Parameterized `ffi_interfer_ok`, `install_interfer_ok`, `start_pc_ok`, `lo55`,
        and `bm_interfer_ok_slot_imp_erase_ok` for `bm_mc_slot` / `erase_el1_mc`.
 *)

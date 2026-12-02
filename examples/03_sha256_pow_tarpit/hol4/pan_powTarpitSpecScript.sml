@@ -144,7 +144,7 @@ End
 (*
   Input frame64:
     w0..w3 = 32-byte message (8 big-endian 32-bit words: hi32(w0), lo32(w0), ..., lo32(w3))
-    w7     = seq_id (echoed)
+    w4..w7 = unused (ignored)
   Output frame64:
     w0 = allow (1w if top-64-bits(SHA256(w0..w3)) <=₊ st.target, else 0w)
     w1 = target' (shifted right by 1 on DENY -> doubles PoW difficulty!)

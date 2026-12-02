@@ -1,9 +1,18 @@
 # hol2pan Build & Verification Targets
+#
+# Required environment variables:
+#   HOLDIR    - Path to unmodified upstream HOL4 installation
+#   CAKEMLDIR - Path to unmodified upstream CakeML checkout
 
-TOOLCHAIN ?= /Users/mackianni/forge/.toolchain/experiments/refund-cakeml-20261104
-export HOLDIR ?= $(TOOLCHAIN)/HOL
-export CAKEMLDIR ?= $(TOOLCHAIN)/cakeml
-export PATH := $(HOLDIR)/bin:$(TOOLCHAIN)/poly-install/bin:$(PATH)
+ifeq ($(origin HOLDIR),undefined)
+$(error HOLDIR is not set; export HOLDIR=/path/to/HOL)
+endif
+ifeq ($(origin CAKEMLDIR),undefined)
+$(error CAKEMLDIR is not set; export CAKEMLDIR=/path/to/cakeml)
+endif
+
+export HOLDIR
+export CAKEMLDIR
 
 HOLMAKE ?= $(HOLDIR)/bin/Holmake
 HOL     ?= $(HOLDIR)/bin/hol
@@ -29,14 +38,22 @@ core:
 	cd src && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
 
 targets: core
-	cd targets/linux_arm64/hol4 && $(TIMEOUT) 1200 $(HOLMAKE) --qof -j 1 --no_prereqs
-	cd targets/baremetal_arm64/hol4 && $(TIMEOUT) 1200 $(HOLMAKE) --qof -j 1 --no_prereqs
+	cd targets/linux_arm64/hol4 && $(TIMEOUT) 1800 $(HOLMAKE) --qof -j 1 --no_prereqs
+	cd targets/baremetal_arm64/hol4 && $(TIMEOUT) 1800 $(HOLMAKE) --qof -j 1 --no_prereqs
 
 examples: targets
 	cd examples/01_clamp16/hol4 && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
 	cd examples/01_actuator_clamp/hol4 && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
+	cd examples/01_actuator_clamp/baremetal/hol4 && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
 	cd examples/02_guardrail_cap/hol4 && $(TIMEOUT) 900 $(HOLMAKE) --qof -j 1 --no_prereqs
 	cd examples/03_sha256_pow_tarpit/hol4 && $(TIMEOUT) 1200 $(HOLMAKE) --qof -j 1 --no_prereqs
+
+gate:
+	python3 scripts/iron_law.py --manifest examples/01_clamp16/GATE.manifest
+	python3 scripts/iron_law.py --manifest examples/01_actuator_clamp/GATE.manifest
+	python3 scripts/iron_law.py --manifest examples/01_actuator_clamp/baremetal/GATE.manifest
+	python3 scripts/iron_law.py --manifest examples/02_guardrail_cap/GATE.manifest
+	python3 scripts/iron_law.py --manifest examples/03_sha256_pow_tarpit/GATE.manifest
 
 test-fast:
 	python3 scripts/tests/test_hol2pan_gate.py

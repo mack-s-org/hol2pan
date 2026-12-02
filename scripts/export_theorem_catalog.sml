@@ -21,6 +21,13 @@ fun die msg = (
   OS.Process.exit OS.Process.failure
 );
 
+val _ =
+  case OS.Process.getEnv "HOL2PAN_CATALOG_LOADPATHS" of
+    SOME s =>
+      let val ps = String.tokens (fn c => c = #":") s
+      in loadPath := ps @ (!loadPath) end
+  | NONE => ();
+
 val out_path =
   case OS.Process.getEnv "HOL2PAN_CATALOG_OUT" of
     SOME p => if size p > 0 then p else "docs/THEOREM_CATALOG.md"
@@ -60,14 +67,26 @@ val closure =
     List.foldl (fn (t, a) => add_unique t a) acc (root :: Theory.ancestry root)
   ) [] roots_env;
 
+val upstream_pancake_thys = [
+  "pan_common", "pan_commonProps",
+  "pan_globals", "pan_globalsProof",
+  "pan_simp", "pan_simpProof",
+  "pan_structs", "pan_structsProof",
+  "pan_to_crep", "pan_to_crepProof",
+  "pan_to_target", "pan_to_targetProof",
+  "pan_to_word", "pan_to_wordProof",
+  "pan_itree", "pan_itreeProps", "pan_itreeSem"
+];
+
 fun is_hol2pan_thy t =
-  String.isPrefix "hol2pan" t orelse String.isPrefix "pan_" t orelse
-  t = "panShimSpec" orelse t = "panFrameSpec" orelse t = "panCompileCv" orelse
-  t = "panFrameRunner" orelse t = "panFrame16Runner" orelse t = "panFrame64Runner" orelse
-  t = "panArm8Erasure" orelse t = "panShimProof" orelse t = "panSlotUtil" orelse
-  t = "panCompileLift" orelse t = "panCompose" orelse
-  t = "panBaremetalSpec" orelse t = "panBaremetalErasure" orelse
-  t = "panBaremetalShimProof" orelse t = "panBaremetalCompose";
+  not (mem t upstream_pancake_thys) andalso
+  (String.isPrefix "hol2pan" t orelse String.isPrefix "pan_" t orelse
+   t = "panShimSpec" orelse t = "panFrameSpec" orelse t = "panCompileCv" orelse
+   t = "panFrameRunner" orelse t = "panFrame16Runner" orelse t = "panFrame64Runner" orelse
+   t = "panArm8Erasure" orelse t = "panShimProof" orelse t = "panSlotUtil" orelse
+   t = "panCompileLift" orelse t = "panCompose" orelse
+   t = "panBaremetalSpec" orelse t = "panBaremetalErasure" orelse
+   t = "panBaremetalShimProof" orelse t = "panBaremetalCompose");
 
 val owned_theories = sort_strings (List.filter is_hol2pan_thy closure);
 val _ = if null owned_theories then die "no hol2pan theories in closure" else ();

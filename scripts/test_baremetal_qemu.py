@@ -7,7 +7,7 @@ with LITERALLY ZERO OS KERNEL, ZERO Linux, ZERO initrd, ZERO SVC #0, ZERO GC.
 
 Sends raw 64-byte binary actuator frames over PL011 UART0 (0x09000000), measures
 boot + first-frame latency, and verifies every single response byte bit-for-bit
-against the pinned HOL4 `pan_actuatorSpec` oracle.
+against the Python reference mirror of `pan_actuatorSpec` (`actuator_oracle`).
 """
 from __future__ import annotations
 

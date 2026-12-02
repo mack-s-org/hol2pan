@@ -9,7 +9,7 @@
  *   0x40000000 .. 0x400000B0  Pancake veneers (cml_main + ffisend64 + ffirecv64 + install + exit)
  *   0x400000B0 .. 0x400040B0  Zero-GC Pancake ARM64 code (STRICT <= 16,384 B cap!)
  *   0x400040B0 .. 0x40020000  Verified zero-gap padding (ARM64 UDF#0 only)
- *   0x40020000 .. 0x40020140  Bare-metal EL1 Reset + PL011 UART0 MMIO shim (_start = 0x40020000)
+ *   0x40020000 .. 0x40020154  Bare-metal EL1 Reset + PL011 UART0 MMIO shim (_start = 0x40020000, 340 B)
  *   0x40030000 .. 0x40040000  cml_{heap,stack,stackend} + minimal bitmaps
  *   0x40040000 .. 0x40040040  pan_rx_tmp (64 B scratch)
  *   0x40050000 .. 0x40090000  pan_heap (256 KiB static BaseAddr workspace)

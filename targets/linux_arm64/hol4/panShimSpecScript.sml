@@ -6,7 +6,7 @@
     1. Fixed RX code slot [0x400000..0x410000) enforcing LENGTH bytes <= 16,384,
        fixed _start = 0x420000, data slot [0x430000..0x440000), rx_tmp = 0x440000,
        pan_heap = 0x450000 (256 KiB), pan_stack = 0x490000..0x4D0000 (256 KiB).
-    2. Parameterized 44-word ARM64 veneers (pan_slot_veneers) and exact 80-word
+    2. Parameterized 44-word ARM64 veneers (pan_slot_veneers) and exact 110-word
        raw Linux AArch64 syscall shims (pan_shim16_words, pan_shim64_words).
     3. Real ARMv8 EL0 processor-bit erasure (TBI0=T, TBI1=F, SA0=T, lo55).
     4. Explicit Linux AArch64 svc #0 contracts (read=63, write=64, exit_group=94)
@@ -62,7 +62,7 @@ Definition PAN_CML_INSTALL_def:
   PAN_CML_INSTALL : word64 = 0x00420130w
 End
 Definition PAN_SHIM_END_def:
-  PAN_SHIM_END : word64 = 0x00420140w
+  PAN_SHIM_END : word64 = 0x004201B8w
 End
 Definition PAN_CML_HEAP_def:
   PAN_CML_HEAP : word64 = 0x00430000w
@@ -121,7 +121,7 @@ Definition slot_layout_ok_def:
     PAN_CAKE_BITMAPS ≤₊ bm_buf_end ∧ bm_buf_end ≤₊ PAN_DATA_SLOT_END
 End
 
-(* ---- 2. Parameterized ARM64 Veneers & Fixed 80-Word Syscall Shims ---- *)
+(* ---- 2. Parameterized ARM64 Veneers & Fixed 110-Word Syscall Shims ---- *)
 
 Definition arm8_enc_adrp_x2_def:
   arm8_enc_adrp_x2 (pc:word64) (tgt:word64) : word32 =
@@ -195,8 +195,16 @@ Definition pan_shim16_words_def:
     (* cml_exit: 0x42011C .. 0x42012C (5 words) *)
     0xB4000040w; 0xD2800020w; 0xD2800BC8w; 0xD4000001w;
     0x14000000w;
-    (* cml_install: 0x420130 .. 0x42013C (4 words) *)
-    0xD2800040w; 0xD2800BC8w; 0xD4000001w; 0x14000000w
+    (* cml_install: 0x420130 .. 0x4201B4 (34 words, overlap-safe guarded copy, ZERO SVC #0) *)
+    0xB4000401w; 0xD2A0080Cw; 0xD2A0084Dw; 0xCB000049w;
+    0xEB01013Fw; 0x540001E3w; 0xD2800009w; 0x3869680Aw;
+    0x8B09004Bw; 0xCB0C016Ew; 0xF102C1DFw; 0x540000A3w;
+    0xCB0D016Ew; 0xF10801DFw; 0x54000043w; 0x3900016Aw;
+    0x91000529w; 0xEB01013Fw; 0x54FFFEA3w; 0x1400000Dw;
+    0xAA0103E9w; 0xD1000529w; 0x3869680Aw; 0x8B09004Bw;
+    0xCB0C016Ew; 0xF102C1DFw; 0x540000A3w; 0xCB0D016Ew;
+    0xF10801DFw; 0x54000043w; 0x3900016Aw; 0xB5FFFEC9w;
+    0xAA0203E0w; 0xD65F03C0w
   ]
 End
 
@@ -226,8 +234,16 @@ Definition pan_shim64_words_def:
     (* cml_exit: 0x42011C .. 0x42012C (5 words) *)
     0xB4000040w; 0xD2800020w; 0xD2800BC8w; 0xD4000001w;
     0x14000000w;
-    (* cml_install: 0x420130 .. 0x42013C (4 words) *)
-    0xD2800040w; 0xD2800BC8w; 0xD4000001w; 0x14000000w
+    (* cml_install: 0x420130 .. 0x4201B4 (34 words, overlap-safe guarded copy, ZERO SVC #0) *)
+    0xB4000401w; 0xD2A0080Cw; 0xD2A0084Dw; 0xCB000049w;
+    0xEB01013Fw; 0x540001E3w; 0xD2800009w; 0x3869680Aw;
+    0x8B09004Bw; 0xCB0C016Ew; 0xF102C1DFw; 0x540000A3w;
+    0xCB0D016Ew; 0xF10801DFw; 0x54000043w; 0x3900016Aw;
+    0x91000529w; 0xEB01013Fw; 0x54FFFEA3w; 0x1400000Dw;
+    0xAA0103E9w; 0xD1000529w; 0x3869680Aw; 0x8B09004Bw;
+    0xCB0C016Ew; 0xF102C1DFw; 0x540000A3w; 0xCB0D016Ew;
+    0xF10801DFw; 0x54000043w; 0x3900016Aw; 0xB5FFFEC9w;
+    0xAA0203E0w; 0xD65F03C0w
   ]
 End
 

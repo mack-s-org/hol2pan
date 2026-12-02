@@ -36,7 +36,7 @@ ROOT = Path(__file__).resolve().parent.parent
 def rand_w64_lit(rng: random.Random) -> str:
     # Keep literals cleanly within positive word64 hex syntax
     v = rng.getrandbits(63)
-    return f"0x{v:016x}w"
+    return f"(0x{v:016x}w:word64)"
 
 
 def rand_expr(rng: random.Random, vars_pool: list[str], depth: int) -> str:
@@ -176,7 +176,8 @@ def generate_random_program(idx: int, seed: int) -> dict:
         extra_wf = ""
         extra_code_map = ""
 
-    prog_src = f"""Theory pan_rand{idx}Prog
+    trans_block_str = "\n".join(trans_block)
+    prog_src = rf"""Theory pan_rand{idx}Prog
 Ancestors
   hol2panCore hol2panLoop panShimSpec panFrameSpec panFrameRunner
   panFrame64Runner panSlotUtil panCompileLift pan_rand{idx}Spec
@@ -184,7 +185,7 @@ Ancestors
 Libs
   preamble hol2panLib
 
-{chr(10).join(trans_block)}
+{trans_block_str}
 
 Definition rand{idx}_st_sh_def:
   rand{idx}_st_sh : shape = Comb [{shape_ones}]
@@ -264,7 +265,7 @@ Proof
 QED
 """
 
-    compile_src = f"""Theory pan_rand{idx}Compile
+    compile_src = rf"""Theory pan_rand{idx}Compile
 Ancestors
   panShimSpec panFrameSpec panCompileCv panCompileLift
   pan_rand{idx}Spec pan_rand{idx}Prog
@@ -306,7 +307,7 @@ Proof
 QED
 """
 
-    kernel_src = f"""Theory pan_rand{idx}Kernel
+    kernel_src = rf"""Theory pan_rand{idx}Kernel
 Ancestors
   panShimSpec panFrameSpec panArm8Erasure panShimProof panSlotUtil
   panCompileLift panCompose
@@ -331,15 +332,16 @@ Theorem rand{idx}_kernel_correct:
              rmc.target = arm8_target_real (bits_of ms0) ∧
              ¬machine_sem rmc (frame64_ffi io) ms1 Fail) ∧
       (∀inp:word8 list.
-         ∃inp_f out_f ms_f exit_code.
+         ∃inp_f out_f ms_f.
            RTC (whole_step svc_read_noerr_rel svc_write_noerr_rel)
              (inp, [], ms0) (inp_f, out_f, ms_f) ∧
-           svc_exit_group_rel exit_code ms_f) ∧
+           svc_exit_group_rel 0w ms_f ∧
+           out_f = rand{idx}_run inp) ∧
       (∀(inp:word8 list) inp_f out_f ms_f exit_code.
          RTC (whole_step svc_read_rel svc_write_rel)
            (inp, [], ms0) (inp_f, out_f, ms_f) ∧
          svc_exit_group_rel exit_code ms_f ⇒
-           (exit_code = 0w ∨ exit_code = 1w ∨ exit_code = 2w) ∧
+           (exit_code = 0w ∨ exit_code = 1w) ∧
            list$isPREFIX out_f (rand{idx}_run inp)) ∧
       (∀(inp:word8 list) inp_f out_f ms_f exit_code.
          RTC (whole_step svc_read_noerr_rel svc_write_noerr_rel)
@@ -360,8 +362,7 @@ Proof
                   `info`, `smax`, `rand{idx}_oracle`, `mc0`]
        mp_tac pan_frame64_kernel_compose
   \\ impl_tac
-  >- (simp [] \\ rpt strip_tac \\ drule_all rand{idx}_pan_semantics
-      \\ strip_tac \\ qexists_tac `evs` \\ simp [])
+  >- simp [rand{idx}_pan_semantics]
   \\ REWRITE_TAC [rand{idx}_run_def]
   \\ DISCH_THEN (ACCEPT_TAC o CONJUNCT1)
 QED
@@ -386,8 +387,7 @@ Proof
                   `info`, `smax`, `rand{idx}_oracle`, `mc0`]
        mp_tac pan_frame64_kernel_compose
   \\ impl_tac
-  >- (simp [] \\ rpt strip_tac \\ drule_all rand{idx}_pan_semantics
-      \\ strip_tac \\ qexists_tac `evs` \\ simp [])
+  >- simp [rand{idx}_pan_semantics]
   \\ DISCH_THEN (ACCEPT_TAC o CONJUNCT2)
 QED
 """
@@ -472,10 +472,22 @@ def main() -> int:
     tmp_root.mkdir(parents=True)
 
     holmakefile_tpl = (ROOT / "examples" / "01_actuator_clamp" / "hol4" / "Holmakefile").read_text()
-    shim_spec_path = ROOT / "targets" / "linux_arm64" / "hol4" / "panShimSpecScript.sml"
-    frame_spec_path = ROOT / "targets" / "linux_arm64" / "hol4" / "panFrameSpecScript.sml"
-    shim_sha = hashlib.sha256(shim_spec_path.read_bytes()).hexdigest()
-    frame_sha = hashlib.sha256(frame_spec_path.read_bytes()).hexdigest()
+    pinned_common = [
+        "targets/linux_arm64/hol4/panShimSpecScript.sml",
+        "targets/linux_arm64/hol4/panFrameSpecScript.sml",
+        "targets/linux_arm64/hol4/panFrameRunnerScript.sml",
+        "targets/linux_arm64/hol4/panFrame16RunnerScript.sml",
+        "targets/linux_arm64/hol4/panFrame64RunnerScript.sml",
+        "targets/linux_arm64/hol4/panCompileCvScript.sml",
+        "targets/linux_arm64/hol4/panCompileLiftScript.sml",
+        "targets/linux_arm64/hol4/panCompileArm8Lib.sml",
+        "src/hol2panCoreScript.sml",
+        "src/hol2panLoopScript.sml",
+    ]
+    pinned_common_lines = "".join(
+        f"{hashlib.sha256((ROOT / rel).read_bytes()).hexdigest()}  {rel}\n"
+        for rel in pinned_common
+    )
 
     results = []
     try:
@@ -499,8 +511,7 @@ def main() -> int:
             rel_ex = ex_dir.relative_to(ROOT).as_posix()
             (ex_dir / "SPEC_HASHES.sha256").write_text(
                 f"{spec_sha}  {rel_ex}/hol4/pan_rand{i}SpecScript.sml\n"
-                f"{shim_sha}  targets/linux_arm64/hol4/panShimSpecScript.sml\n"
-                f"{frame_sha}  targets/linux_arm64/hol4/panFrameSpecScript.sml\n"
+                + pinned_common_lines
             )
             (ex_dir / "GATE.manifest").write_text(
                 f"target_mode=linux_arm64_64\n"
@@ -562,7 +573,6 @@ def main() -> int:
                     str(ROOT / "scripts" / "iron_law.py"),
                     "--manifest",
                     str(ex_dir / "GATE.manifest"),
-                    "--skip-holmake",
                 ],
                 cwd=ROOT,
                 capture_output=True,

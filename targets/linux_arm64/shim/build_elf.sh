@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# hol2pan Static Non-PIE Linux AArch64 ELF Builder (Zero-GC, _start = 0x410000)
+# hol2pan Static Non-PIE Linux AArch64 ELF Builder (Zero-GC, _start = 0x420000)
 # Usage:
 #   targets/linux_arm64/shim/build_elf.sh <pan_arm8.S> <16|64> <out_dir> [bin_name]
 set -euo pipefail

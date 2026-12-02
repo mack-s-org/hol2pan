@@ -407,9 +407,13 @@ def verify_generated_theories(root: Path, hol_dirs: list[Path]) -> str | None:
                 if stem.endswith("Theory"):
                     src = d / f"{stem[:-6]}Script.sml"
                     thy_sml = objs / f"{stem}.sml"
-                    if not src.is_file() or not thy_sml.is_file():
+                    thy_dat = objs / f"{stem}.dat"
+                    if not src.is_file() or not thy_sml.is_file() or not thy_dat.is_file():
                         rel = uo.relative_to(root) if root in uo.parents else uo
                         return f"UNEXPECTED_GENERATED_OBJ ({rel})"
+                    if thy_dat.stat().st_mtime + 1e-6 < src.stat().st_mtime:
+                        rel = thy_dat.relative_to(root) if root in thy_dat.parents else thy_dat
+                        return f"STALE_THEORY_DAT ({rel})"
                 else:
                     src = d / f"{stem}.sml"
                     if not src.is_file():
@@ -487,16 +491,24 @@ def verify_pinned_specs(
             return f"SPEC_HASH_FILE_MALFORMED (duplicate path {rel})"
         seen.add(target)
         entries.append((digest, target, rel))
-    if len(entries) < 3:
-        return f"SPEC_HASH_FILE_MALFORMED (expected >= 3 pinned spec files, got {len(entries)})"
-    frame_spec_path = (root / "targets" / "linux_arm64" / "hol4" / "panFrameSpecScript.sml").resolve()
+    rt_linux = (root / "targets" / "linux_arm64" / "hol4").resolve()
     required_targets = [
         (spec_dir / f"{m['spec_theory']}Script.sml").resolve(),
         (rt_hol_dir / f"{m['contract_theory']}Script.sml").resolve(),
-        frame_spec_path,
+        (rt_linux / "panFrameSpecScript.sml").resolve(),
+        (rt_linux / "panFrameRunnerScript.sml").resolve(),
+        (rt_linux / "panFrame16RunnerScript.sml").resolve(),
+        (rt_linux / "panFrame64RunnerScript.sml").resolve(),
+        (rt_linux / "panCompileCvScript.sml").resolve(),
+        (rt_linux / "panCompileLiftScript.sml").resolve(),
+        (rt_linux / "panCompileArm8Lib.sml").resolve(),
+        (root / "src" / "hol2panCoreScript.sml").resolve(),
+        (root / "src" / "hol2panLoopScript.sml").resolve(),
     ]
     if m["target_mode"].startswith("baremetal"):
-        required_targets.append((root / "targets" / "linux_arm64" / "hol4" / "panShimSpecScript.sml").resolve())
+        required_targets.append((rt_linux / "panShimSpecScript.sml").resolve())
+    if len(entries) < len(required_targets):
+        return f"SPEC_HASH_FILE_MALFORMED (expected >= {len(required_targets)} pinned spec files, got {len(entries)})"
     for req in required_targets:
         if req not in seen:
             rel_req = req.relative_to(root) if root in req.parents else req
@@ -555,6 +567,43 @@ def scan_forbidden_sources(root: Path, hol_dirs: list[Path]) -> str | None:
                 mc = FORBIDDEN_CODE_RE.search(strip_sml_comments(txt))
                 if mc:
                     return f"FORBIDDEN_PRIMITIVE ({mc.group(0)} in {f.relative_to(root)})"
+
+    # Scan parent example directories for banned C/C++ sources (not just hol4/ subdirectories)
+    extra_c_dirs: set[Path] = set()
+    for hd in hol_dir_set:
+        if hd.name == "hol4" and hd.parent != root and root in hd.parent.parents:
+            extra_c_dirs.add(hd.parent)
+    for base in sorted(extra_c_dirs):
+        for f in sorted(base.rglob("*")):
+            if not f.is_file() or ".hol" in f.parts:
+                continue
+            if f.suffix.lower() in BANNED_C_SUFFIXES:
+                return f"BANNED_C_SOURCE ({f.relative_to(root)})"
+
+    # Scan top-level repo configs/docs, scripts/ (including extensionless scripts), and targets/ shim/ld files
+    dev_path_files: list[Path] = []
+    for name in ("Makefile", "AGENTS.md", "README.md"):
+        p = root / name
+        if p.is_file():
+            dev_path_files.append(p)
+    scripts_dir = root / "scripts"
+    if scripts_dir.is_dir():
+        for f in sorted(scripts_dir.rglob("*")):
+            if f.is_file() and "__pycache__" not in f.parts and f.suffix.lower() not in (".pyc", ".pyo"):
+                dev_path_files.append(f)
+    targets_dir = root / "targets"
+    if targets_dir.is_dir():
+        for f in sorted(targets_dir.rglob("*")):
+            if f.is_file() and ".hol" not in f.parts and f.suffix in (".sh", ".S", ".s", ".ld"):
+                dev_path_files.append(f)
+    self_path = Path(__file__).resolve()
+    for f in dev_path_files:
+        txt = f.read_text(errors="replace")
+        if f.resolve() == self_path:
+            lines = [ln for ln in txt.splitlines() if "HARDCODED_DEV_PATH_RE = re.compile" not in ln]
+            txt = "\n".join(lines)
+        if HARDCODED_DEV_PATH_RE.search(txt):
+            return f"HARDCODED_DEV_PATH ({f.relative_to(root)})"
     return None
 
 
@@ -583,7 +632,6 @@ def find_hol_heap(hol_dir: Path) -> tuple[str | None, str | None]:
 
 def main(argv: list[str]) -> int:
     manifest_arg: str | None = None
-    skip_holmake = False
     positional: list[str] = []
     i = 1
     while i < len(argv):
@@ -591,8 +639,7 @@ def main(argv: list[str]) -> int:
             manifest_arg = argv[i + 1]
             i += 2
         elif argv[i] == "--skip-holmake":
-            skip_holmake = True
-            i += 1
+            return fail("SKIP_HOLMAKE_DISALLOWED (Holmake replay is mandatory)")
         else:
             positional.append(argv[i])
             i += 1
@@ -645,19 +692,36 @@ def main(argv: list[str]) -> int:
     if holmake is None:
         return fail("HOL4_NOT_INSTALLED (Holmake not on PATH)")
 
-    if not skip_holmake:
-        build_seq: list[tuple[Path, str]] = [(src_dir, "SRC")]
-        linux_rt = (root / "targets" / "linux_arm64" / "hol4").resolve()
-        if linux_rt.is_dir() and linux_rt != rt_hol_dir:
-            build_seq.append((linux_rt, "LINUX_RUNTIME"))
-        build_seq.append((rt_hol_dir, "RUNTIME"))
-        if spec_dir != hol_dir:
-            build_seq.append((spec_dir, "SPEC"))
-        build_seq.append((hol_dir, "KERNEL"))
-        for d, label in build_seq:
-            rr = subprocess.run([holmake, "--qof", "-j", "1", "--no_prereqs"], cwd=d)
-            if rr.returncode != 0:
-                return fail(f"{label}_HOLMAKE_FAILED (exit {rr.returncode})")
+    # Force fresh compilation of the example's spec & audit theories from SHA-256 verified sources
+    # (prevents backdated .dat mtime spoofing on example specs/proofs).
+    def clean_theory_objs(d: Path, thy_name: str) -> None:
+        objs = d / ".hol" / "objs"
+        if not objs.is_dir():
+            return
+        for ext in ("dat", "sml", "sig", "uo", "ui"):
+            p = objs / f"{thy_name}Theory.{ext}"
+            if p.is_file():
+                p.unlink()
+
+    clean_theory_objs(spec_dir, m["spec_theory"])
+    clean_theory_objs(spec_dir, m["prog_theory"])
+    clean_theory_objs(spec_dir, m["compile_theory"])
+    clean_theory_objs(hol_dir, m["prog_theory"])
+    clean_theory_objs(hol_dir, m["compile_theory"])
+    clean_theory_objs(hol_dir, m["audit_theory"])
+
+    build_seq: list[tuple[Path, str]] = [(src_dir, "SRC")]
+    linux_rt = (root / "targets" / "linux_arm64" / "hol4").resolve()
+    if linux_rt.is_dir() and linux_rt != rt_hol_dir:
+        build_seq.append((linux_rt, "LINUX_RUNTIME"))
+    build_seq.append((rt_hol_dir, "RUNTIME"))
+    if spec_dir != hol_dir:
+        build_seq.append((spec_dir, "SPEC"))
+    build_seq.append((hol_dir, "KERNEL"))
+    for d, label in build_seq:
+        rr = subprocess.run([holmake, "--qof", "-j", "1", "--no_prereqs"], cwd=d)
+        if rr.returncode != 0:
+            return fail(f"{label}_HOLMAKE_FAILED (exit {rr.returncode})")
 
     bad_spec_after = verify_pinned_specs(root, spec_hashes_file, m, hol_dir, rt_hol_dir, spec_dir)
     if bad_spec_after:
@@ -719,7 +783,7 @@ def main(argv: list[str]) -> int:
             text=True,
         )
         if ar.returncode != 0 or f"AUDIT_OK nonce={audit_nonce}" not in ar.stdout:
-            detail = (ar.stderr or ar.stdout).strip().splitlines()
+            detail = [ln.strip() for ln in (ar.stderr + "\n" + ar.stdout).splitlines() if ln.strip()]
             msg = detail[-1] if detail else f"exit {ar.returncode}"
             return fail(f"HOL_AUDIT_FAILED ({msg})")
 
@@ -753,12 +817,26 @@ def main(argv: list[str]) -> int:
             gen_catalog = out_dir / "THEOREM_CATALOG.md"
             cat_env = dict(os.environ)
             cat_env.pop("HOL2PAN_CATALOG_CHECKPOINT", None)
-            cat_env.update(
-                {
-                    "HOL2PAN_AUDIT_THEORY": m["audit_theory"],
-                    "HOL2PAN_CATALOG_OUT": str(gen_catalog),
-                }
-            )
+            cat_env.pop("HOL2PAN_CATALOG_THEORIES", None)
+            cat_env.pop("HOL2PAN_CATALOG_LOADPATHS", None)
+            cat_env["HOL2PAN_CATALOG_OUT"] = str(gen_catalog)
+            if m.get("theorem_catalog_roots"):
+                roots = [r.strip() for r in re.split(r"[,\s]+", m["theorem_catalog_roots"]) if r.strip()]
+                if m["audit_theory"] not in roots:
+                    return fail("THEOREM_CATALOG_MISSING_AUDIT_ROOT")
+                cat_env["HOL2PAN_CATALOG_THEORIES"] = ",".join(roots)
+                lp_dirs: list[Path] = []
+                ex_root = root / "examples"
+                if ex_root.is_dir():
+                    for hd in sorted(ex_root.rglob("hol4")):
+                        if hd.is_dir():
+                            lp_dirs.append(hd.resolve())
+                for d in hol_dirs:
+                    if d not in lp_dirs:
+                        lp_dirs.append(d)
+                cat_env["HOL2PAN_CATALOG_LOADPATHS"] = ":".join(str(p) for p in lp_dirs)
+            else:
+                cat_env["HOL2PAN_AUDIT_THEORY"] = m["audit_theory"]
             cr = subprocess.run(
                 hol_cmd,
                 cwd=hol_dir,

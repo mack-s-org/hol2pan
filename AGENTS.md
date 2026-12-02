@@ -4,7 +4,7 @@ Standalone certifying (proof-producing LCF) HOL4 to Pancake zero-GC ARM64 compil
 
 ## Core Laws
 
-- Never modify upstream `$CAKEMLDIR` or `$HOLDIR` source files, and never modify `/Users/mackianni/forge-iron`.
+- Never modify upstream `$CAKEMLDIR` or `$HOLDIR` source files.
 - Zero `cheat`, `cheat_tac`, `admit`, `mk_thm`, `mk_oracle_thm`, `new_axiom`, `add_tag`, `adjoin_to_theory`, or external SMT solvers.
 - Every exported theorem MUST have `HYP_COUNT=0`, `ORACLES=[DISK_THM]`, `DIRECT_AXIOMS=[]`, and only the 4 foundational `bool` axioms across all transitive ancestors.
 - Ban `res <> SOME Error` and `s.clock = 0` vacuous escape hatches. Every translated function MUST carry a machine-checked exact termination and concrete `WCET` tick-bound theorem.

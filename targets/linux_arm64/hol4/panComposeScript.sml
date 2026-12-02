@@ -344,6 +344,51 @@ Proof
   \\ SELECT_ELIM_TAC \\ simp []
 QED
 
+Definition pan_inst_det_Q_def:
+  pan_inst_det_Q (k:num) (bytes:word8 list) (s:arm8_state) (s':arm8_state) ⇔
+    ∃m. 0 < m ∧ det_run m s s'
+End
+
+Theorem shift_mk_real_inst_if[local]:
+  ∀shim_ws cb_begin cb_end bm_end Q.
+    shift_seq 1 (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end Q) =
+    mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end (λk. Q (k + 1))
+Proof
+  rpt gen_tac \\ simp [FUN_EQ_THM, pairTheory.FORALL_PROD, miscTheory.shift_seq_def,
+                       mk_real_inst_if_slot_def, pan_real_install_if_def]
+QED
+
+Theorem shift_pan_inst_det_if[local]:
+  ∀shim_ws cb_begin cb_end bm_end.
+    shift_seq 1 (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q) =
+    mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q
+Proof
+  rpt gen_tac \\ simp [shift_mk_real_inst_if]
+  \\ AP_TERM_TAC \\ simp [FUN_EQ_THM, pan_inst_det_Q_def]
+QED
+
+Theorem mk_real_inst_if_pc[local]:
+  ∀shim_ws cb_begin cb_end bm_end Q k bytes s.
+    (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end Q k (bytes, s)).PC = s.REG 30w
+Proof
+  rpt gen_tac \\ simp [mk_real_inst_if_slot_def]
+  \\ IF_CASES_TAC
+  >- (SELECT_ELIM_TAC \\ conj_tac >- metis_tac [] \\ simp [install_return_ok_slot_def])
+  \\ simp [pan_real_install_if_def]
+QED
+
+Theorem mk_real_inst_if_sat[local]:
+  ∀shim_ws cb_begin cb_end bm_end Q k bytes s.
+    (∃s'. Q k bytes s s' ∧ install_return_ok_slot shim_ws cb_begin cb_end bm_end bytes s s') ⇒
+    Q k bytes s (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end Q k (bytes, s)) ∧
+    install_return_ok_slot shim_ws cb_begin cb_end bm_end bytes s
+      (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end Q k (bytes, s))
+Proof
+  rpt strip_tac \\ simp [mk_real_inst_if_slot_def]
+  \\ IF_CASES_TAC >- (SELECT_ELIM_TAC \\ metis_tac [])
+  \\ metis_tac []
+QED
+
 Theorem frame_ffi_call_send[local]:
   ∀n rn sn ffi bytes bytes2.
     0 < n ∧ sn ≠ rn ∧ sn ≠ «» ∧ rn ≠ «» ∧
@@ -433,7 +478,7 @@ Theorem frame_eval_step_cases[local]:
   ∀n rn sn shim_ws cb_begin cb_end bm_end B P ffi s.
     let rmc = real_mc B (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
                            (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P)
-                           pan_real_install_if) in
+                           (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)) in
       0 < n ∧ sn ≠ rn ∧ sn ≠ «» ∧ rn ≠ «» ∧
       shim_common_words_ok shim_ws ∧
       slot_layout_ok cb_begin cb_end bm_end ∧
@@ -451,6 +496,11 @@ Theorem frame_eval_step_cases[local]:
       (s.PC = PAN_EXIT_VENEER ⇒
          ∀k. targetSem$evaluate rmc ffi (SUC k) s =
              (if s.REG 0w = 0w then Halt Success else Halt Resource_limit_hit, s, ffi)) ∧
+      (s.PC = PAN_INSTALL_VENEER ⇒
+         aligned 2 (s.REG 30w) ∧ untagged (s.REG 30w) ∧
+         ∃bytes.
+           read_bytearray (s.REG 0w) (w2n (s.REG 1w))
+             (λa. if a ∈ pan_prog_addresses_slot cb_end bm_end then SOME (s.MEM a) else NONE) = SOME bytes) ∧
       (s.PC = PAN_FFISEND_VENEER ∨ s.PC = PAN_FFIRECV_VENEER ⇒
          ∃bytes bytes2.
            read_bytearray (s.REG 0w) (w2n (s.REG 1w))
@@ -465,9 +515,9 @@ Proof
   rpt gen_tac \\ simp [LET_THM]
   \\ qabbrev_tac `rmc = real_mc B (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
                            (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P)
-                           pan_real_install_if)`
+                           (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q))`
   \\ strip_tac
-  \\ `LENGTH shim_ws = 80` by fs [shim_common_words_ok_def]
+  \\ `LENGTH shim_ws = 110` by fs [shim_common_words_ok_def]
   \\ drule pan_veneer_facts_slot \\ strip_tac
   \\ drule pan_regions_disjoint_slot \\ strip_tac
   \\ rpt conj_tac
@@ -514,6 +564,36 @@ Proof
     strip_tac \\ gen_tac
     \\ simp [Once targetSemTheory.evaluate_def, Abbr `rmc`, real_mc_def, pan_mc_slot_def,
              arm8_target_real_def, arm8_targetTheory.arm8_target_def])
+  >- (
+    strip_tac
+    \\ `s.PC ∉ pan_prog_addresses_slot cb_end bm_end ∧ s.PC ≠ PAN_EXIT_VENEER` by metis_tac []
+    \\ qpat_x_assum `∀j. FST _ ≠ Error` (qspec_then `SUC (SUC 0)` mp_tac)
+    \\ simp [Once targetSemTheory.evaluate_def, Abbr `rmc`, real_mc_def, pan_mc_slot_def,
+             arm8_target_real_def, arm8_targetTheory.arm8_target_def,
+             targetSemTheory.read_ffi_bytearray_def]
+    \\ Cases_on `read_bytearray (s.REG 0w) (w2n (s.REG 1w))
+                   (λa. if a ∈ pan_prog_addresses_slot cb_end bm_end then SOME (s.MEM a) else NONE)` \\ simp []
+    \\ rename1 `read_bytearray (s.REG 0w) _ _ = SOME bytes`
+    \\ qabbrev_tac `ms_post = mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q 0 (bytes, s)`
+    \\ `ms_post.PC = s.REG 30w` by simp [Abbr `ms_post`, mk_real_inst_if_pc]
+    \\ simp [Once targetSemTheory.evaluate_def, targetSemTheory.apply_oracle_def,
+             real_mc_def, pan_mc_slot_def, arm8_target_real_def, arm8_targetTheory.arm8_target_def]
+    \\ (Cases_on `s.REG 30w = PAN_EXIT_VENEER` \\ simp [])
+    >- (simp [PAN_EXIT_VENEER_def, untagged_def] \\ EVAL_TAC)
+    \\ (Cases_on `s.REG 30w = PAN_INSTALL_VENEER` \\ simp [])
+    >- (simp [PAN_INSTALL_VENEER_def, untagged_def] \\ EVAL_TAC)
+    \\ (Cases_on `s.REG 30w ∈ pan_prog_addresses_slot cb_end bm_end` \\ simp [])
+    >- (
+      `s.REG 30w ≠ PAN_FFISEND_VENEER ∧ s.REG 30w ≠ PAN_FFIRECV_VENEER` by metis_tac []
+      \\ simp []
+      \\ Cases_on `encoded_bytes_in_mem arm8_config (s.REG 30w) ms_post.MEM (pan_prog_addresses_slot cb_end bm_end)` \\ simp []
+      \\ Cases_on `arm8_ok (erase ms_post)` \\ simp []
+      \\ strip_tac
+      \\ qpat_x_assum `arm8_ok (erase ms_post)` mp_tac \\ simp [arm8_ok_erase])
+    \\ (Cases_on `s.REG 30w = PAN_FFISEND_VENEER` \\ simp [miscTheory.find_index_def])
+    >- (simp [PAN_FFISEND_VENEER_def, untagged_def] \\ EVAL_TAC)
+    \\ (Cases_on `s.REG 30w = PAN_FFIRECV_VENEER` \\ simp [miscTheory.find_index_def])
+    \\ simp [PAN_FFIRECV_VENEER_def, untagged_def] \\ EVAL_TAC)
   >- (
     disch_tac
     \\ `s.PC ∉ pan_prog_addresses_slot cb_end bm_end ∧ s.PC ≠ PAN_EXIT_VENEER ∧ s.PC ≠ PAN_INSTALL_VENEER` by metis_tac []
@@ -600,11 +680,11 @@ Proof
 QED
 
 Theorem frame_liveness_eval_rtc[local]:
-  ∀ck n rn sn shim_ws cb_begin cb_end bm_end B tail_bs ffi s inp_cur out_cur t ms_end st_end.
+  ∀ck n rn sn shim_ws cb_begin cb_end bm_end B tail_bs ffi s inp_cur out_cur ms_end st_end.
     let rmc = real_mc B (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
                            (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end
                               (noerr_ffi_P n cb_end bm_end tail_bs))
-                           pan_real_install_if) in
+                           (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)) in
       0 < n ∧ sn ≠ rn ∧ sn ≠ «» ∧ rn ≠ «» ∧
       shim_common_words_ok shim_ws ∧
       shim_ffi_contracts_ok n shim_ws ∧
@@ -617,13 +697,13 @@ Theorem frame_liveness_eval_rtc[local]:
       EVERY (λf. LENGTH f = n) ffi.ffi_state.inputs ∧
       inp_cur = FLAT ffi.ffi_state.inputs ++ tail_bs ∧
       (∀j. FST (targetSem$evaluate rmc ffi j s) ≠ Error) ∧
-      targetSem$evaluate rmc ffi ck s = (Halt t, ms_end, st_end) ∧
+      targetSem$evaluate rmc ffi ck s = (Halt Success, ms_end, st_end) ∧
       stop_after_err n st_end.io_events ∧
       EVERY ($~ o event_is_err n) ffi.io_events ⇒
-      ∃inp_f out_f ms_f ec.
+      ∃inp_f out_f ms_f.
         RTC (whole_step svc_read_noerr_rel svc_write_noerr_rel)
           (inp_cur, out_cur, s) (inp_f, out_f, ms_f) ∧
-        svc_exit_group_rel ec ms_f
+        svc_exit_group_rel 0w ms_f
 Proof
   Induct_on `ck`
   >- (rpt gen_tac \\ simp [LET_THM] \\ strip_tac
@@ -632,7 +712,7 @@ Proof
   \\ qabbrev_tac `rmc = real_mc B (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
                            (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end
                               (noerr_ffi_P n cb_end bm_end tail_bs))
-                           pan_real_install_if)`
+                           (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q))`
   \\ strip_tac
   \\ drule pan_veneer_facts_slot \\ strip_tac
   \\ qspecl_then [`n`, `rn`, `sn`, `shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `B`,
@@ -641,33 +721,58 @@ Proof
   \\ simp [LET_THM] \\ strip_tac
   >- (
     first_x_assum drule \\ strip_tac
-    \\ `targetSem$evaluate rmc ffi ck (arm8$Next s) = (Halt t, ms_end, st_end)` by fs []
+    \\ `targetSem$evaluate rmc ffi ck (arm8$Next s) = (Halt Success, ms_end, st_end)` by fs []
     \\ `∀j. FST (targetSem$evaluate rmc ffi j (arm8$Next s)) ≠ Error` by
          (gen_tac \\ qpat_x_assum `∀j. FST (targetSem$evaluate rmc ffi j s) ≠ Error` (qspec_then `SUC j` mp_tac) \\ simp [])
     \\ qpat_x_assum `∀n rn sn shim_ws cb_begin cb_end bm_end B tail_bs ffi s. _`
          (qspecl_then [`n`, `rn`, `sn`, `shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `B`, `tail_bs`,
-                       `ffi`, `arm8$Next s`, `inp_cur`, `out_cur`, `t`, `ms_end`, `st_end`] mp_tac)
+                       `ffi`, `arm8$Next s`, `inp_cur`, `out_cur`, `ms_end`, `st_end`] mp_tac)
     \\ simp [LET_THM] \\ strip_tac
-    \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f` \\ qexists_tac `ec`
+    \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f`
     \\ simp []
     \\ ONCE_REWRITE_TAC [relationTheory.RTC_CASES1] \\ disj2_tac
     \\ qexists_tac `(inp_cur, out_cur, arm8$Next s)`
     \\ simp [whole_step_def])
   >- (
-    qspecl_then [`shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `s`]
+    qpat_x_assum `s.PC = PAN_EXIT_VENEER ⇒ _` mp_tac \\ simp []
+    \\ disch_then (qspec_then `ck` mp_tac) \\ simp []
+    \\ Cases_on `s.REG 0w = 0w` \\ simp [] \\ strip_tac
+    \\ qspecl_then [`shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `s`]
       mp_tac cake_exit_to_svc_exit_group_slot
     \\ simp [LET_THM] \\ strip_tac
     \\ qexists_tac `inp_cur` \\ qexists_tac `out_cur`
     \\ qexists_tac `FUNPOW arm8$Next k s`
-    \\ qexists_tac `if s.REG 0w = 0w then 0w else 1w`
     \\ simp [] \\ irule det_run_imp_rtc \\ qexists_tac `k` \\ simp [])
   >- (
-    qspecl_then [`shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `s`]
-      mp_tac cake_install_to_svc_exit_group_slot
-    \\ simp [LET_THM] \\ strip_tac
-    \\ qexists_tac `inp_cur` \\ qexists_tac `out_cur`
-    \\ qexists_tac `FUNPOW arm8$Next 3 s` \\ qexists_tac `2w`
-    \\ simp [] \\ irule det_run_imp_rtc \\ qexists_tac `3` \\ simp [])
+    `aligned 2 (s.REG 30w) ∧ untagged (s.REG 30w) ∧
+     ∃bytes. read_bytearray (s.REG 0w) (w2n (s.REG 1w))
+               (λa. if a ∈ pan_prog_addresses_slot cb_end bm_end then SOME (s.MEM a) else NONE) = SOME bytes` by simp []
+    \\ drule_all cake_install_det_slot \\ strip_tac
+    \\ qabbrev_tac `s_post = mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q 0 (bytes, s)`
+    \\ `pan_inst_det_Q 0 bytes s s_post ∧
+        install_return_ok_slot shim_ws cb_begin cb_end bm_end bytes s s_post` by (
+         simp [Abbr `s_post`] \\ MATCH_MP_TAC mk_real_inst_if_sat
+         \\ qexists_tac `s'` \\ simp [pan_inst_det_Q_def] \\ qexists_tac `k` \\ simp [])
+    \\ `∀j. targetSem$evaluate rmc ffi (SUC j) s = targetSem$evaluate rmc ffi j s_post` by (
+         gen_tac
+         \\ simp [Once targetSemTheory.evaluate_def, Abbr `rmc`, real_mc_def, pan_mc_slot_def,
+                  arm8_target_real_def, arm8_targetTheory.arm8_target_def,
+                  targetSemTheory.apply_oracle_def, targetSemTheory.read_ffi_bytearray_def,
+                  shift_pan_inst_det_if, Abbr `s_post`]
+         \\ `s.PC ∉ pan_prog_addresses_slot cb_end bm_end` by metis_tac [] \\ simp [])
+    \\ `targetSem$evaluate rmc ffi ck s_post = (Halt Success, ms_end, st_end)` by fs []
+    \\ `∀j. FST (targetSem$evaluate rmc ffi j s_post) ≠ Error` by
+         (gen_tac \\ qpat_x_assum `∀j. FST (targetSem$evaluate rmc ffi j s) ≠ Error` (qspec_then `SUC j` mp_tac) \\ simp [])
+    \\ qpat_x_assum `∀n rn sn shim_ws cb_begin cb_end bm_end B tail_bs ffi s. _`
+         (qspecl_then [`n`, `rn`, `sn`, `shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `B`, `tail_bs`,
+                       `ffi`, `s_post`, `inp_cur`, `out_cur`, `ms_end`, `st_end`] mp_tac)
+    \\ simp [LET_THM]
+    \\ impl_tac >- fs [install_return_ok_slot_def]
+    \\ strip_tac
+    \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f`
+    \\ simp []
+    \\ irule relationTheory.RTC_RTC \\ qexists_tac `(inp_cur, out_cur, s_post)`
+    \\ simp [] \\ fs [pan_inst_det_Q_def] \\ irule det_run_imp_rtc \\ qexists_tac `m` \\ simp [])
   >- (
     `∃bytes bytes2.
        read_bytearray (s.REG 0w) (w2n (s.REG 1w))
@@ -719,11 +824,11 @@ Proof
          \\ metis_tac [])
     \\ qpat_x_assum `∀n rn sn shim_ws cb_begin cb_end bm_end B tail_bs ffi s. _`
          (qspecl_then [`n`, `rn`, `sn`, `shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `B`, `tail_bs`,
-                       `ffi'`, `s1`, `inp_cur`, `out_next`, `t`, `ms_end`, `st_end`] mp_tac)
+                       `ffi'`, `s1`, `inp_cur`, `out_next`, `ms_end`, `st_end`] mp_tac)
     \\ simp [LET_THM]
     \\ impl_tac >- fs [ffi_return_ok_slot_def]
     \\ strip_tac
-    \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f` \\ qexists_tac `ec`
+    \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f`
     \\ simp [] \\ metis_tac [relationTheory.RTC_RTC])
   \\ `∃bytes bytes2.
         read_bytearray (s.REG 0w) (w2n (s.REG 1w))
@@ -765,11 +870,11 @@ Proof
     \\ `EVERY ($~ o event_is_err n) ffi'.io_events` by gvs [event_is_err_def, listTheory.LENGTH_ZIP]
     \\ qpat_x_assum `∀n rn sn shim_ws cb_begin cb_end bm_end B tail_bs ffi s. _`
          (qspecl_then [`n`, `rn`, `sn`, `shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `B`, `tail_bs`,
-                       `ffi'`, `s1`, `inp_cur`, `out_cur`, `t`, `ms_end`, `st_end`] mp_tac)
+                       `ffi'`, `s1`, `inp_cur`, `out_cur`, `ms_end`, `st_end`] mp_tac)
     \\ simp [LET_THM]
     \\ impl_tac >- gvs [ffi_return_ok_slot_def]
     \\ strip_tac
-    \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f` \\ qexists_tac `ec`
+    \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f`
     \\ simp [] \\ metis_tac [relationTheory.RTC_RTC])
   \\ `n + 1 ≤ LENGTH bytes2` by decide_tac
   \\ Cases_on `ffi.ffi_state.inputs`
@@ -796,15 +901,15 @@ Proof
           shim_loaded_slot shim_ws cb_begin cb_end bm_end s'.MEM ∧
           ffi_s.oracle = frame_ffi_oracle n rn sn ∧
           (∀j. FST (targetSem$evaluate rmc ffi_s j s') ≠ Error) ∧
-          targetSem$evaluate rmc ffi_s ck' s' = (Halt t, ms_end, st_end) ∧
+          targetSem$evaluate rmc ffi_s ck' s' = (Halt Success, ms_end, st_end) ∧
           (∃e. MEM e ffi_s.io_events ∧ event_is_err n e) ⇒
-          ∃inp_f out_f ms_f ec.
+          ∃inp_f out_f ms_f.
             RTC (whole_step svc_read_noerr_rel svc_write_noerr_rel) ([], out_cur, s') (inp_f, out_f, ms_f) ∧
-            svc_exit_group_rel ec ms_f` suffices_by (
+            svc_exit_group_rel 0w ms_f` suffices_by (
           strip_tac \\ first_x_assum (qspecl_then [`ck`, `s1`, `ffi'`] mp_tac)
           \\ impl_tac >- (fs [ffi_return_ok_slot_def] \\ metis_tac [])
           \\ strip_tac
-          \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f` \\ qexists_tac `ec`
+          \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f`
           \\ simp [] \\ fs [] \\ metis_tac [relationTheory.RTC_RTC])
     \\ Induct_on `ck'`
     >- (rpt strip_tac \\ qpat_x_assum `targetSem$evaluate _ _ 0 _ = _` mp_tac \\ simp [Once targetSemTheory.evaluate_def])
@@ -816,31 +921,53 @@ Proof
     >- (
       qpat_x_assum `s'.PC ∈ pan_prog_addresses_slot cb_end bm_end ∧ _ ⇒ _`
         (fn th => mp_tac th \\ impl_tac >- simp [] \\ strip_tac)
-      \\ `targetSem$evaluate rmc ffi_s ck' (arm8$Next s') = (Halt t, ms_end, st_end)` by fs []
+      \\ `targetSem$evaluate rmc ffi_s ck' (arm8$Next s') = (Halt Success, ms_end, st_end)` by fs []
       \\ `∀j. FST (targetSem$evaluate rmc ffi_s j (arm8$Next s')) ≠ Error` by
            (gen_tac \\ qpat_x_assum `∀j. FST (targetSem$evaluate rmc ffi_s j s') ≠ Error` (qspec_then `SUC j` mp_tac) \\ simp [])
       \\ qpat_x_assum `∀s' ffi_s. _` (qspecl_then [`arm8$Next s'`, `ffi_s`] mp_tac)
       \\ impl_tac >- (simp [] \\ metis_tac [])
       \\ strip_tac
-      \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f` \\ qexists_tac `ec`
+      \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f`
       \\ simp []
       \\ ONCE_REWRITE_TAC [relationTheory.RTC_CASES1] \\ disj2_tac
       \\ qexists_tac `([], out_cur, arm8$Next s')`
       \\ simp [whole_step_def])
     >- (
-      qspecl_then [`shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `s'`]
+      qpat_x_assum `s'.PC = PAN_EXIT_VENEER ⇒ _` mp_tac \\ simp []
+      \\ disch_then (qspec_then `ck'` mp_tac) \\ simp []
+      \\ Cases_on `s'.REG 0w = 0w` \\ simp [] \\ strip_tac
+      \\ qspecl_then [`shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `s'`]
         mp_tac cake_exit_to_svc_exit_group_slot
       \\ simp [LET_THM] \\ strip_tac
       \\ qexists_tac `[]` \\ qexists_tac `out_cur` \\ qexists_tac `FUNPOW arm8$Next k s'`
-      \\ qexists_tac `if s'.REG 0w = 0w then 0w else 1w`
       \\ simp [] \\ irule det_run_imp_rtc \\ qexists_tac `k` \\ simp [])
     >- (
-      qspecl_then [`shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `s'`]
-        mp_tac cake_install_to_svc_exit_group_slot
-      \\ simp [LET_THM] \\ strip_tac
-      \\ qexists_tac `[]` \\ qexists_tac `out_cur` \\ qexists_tac `FUNPOW arm8$Next 3 s'`
-      \\ qexists_tac `2w`
-      \\ simp [] \\ irule det_run_imp_rtc \\ qexists_tac `3` \\ simp [])
+      `aligned 2 (s'.REG 30w) ∧ untagged (s'.REG 30w) ∧
+       ∃bytes'. read_bytearray (s'.REG 0w) (w2n (s'.REG 1w))
+                  (λa. if a ∈ pan_prog_addresses_slot cb_end bm_end then SOME (s'.MEM a) else NONE) = SOME bytes'` by simp []
+      \\ drule_all cake_install_det_slot \\ strip_tac
+      \\ qabbrev_tac `s_post = mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q 0 (bytes', s')`
+      \\ `pan_inst_det_Q 0 bytes' s' s_post ∧
+          install_return_ok_slot shim_ws cb_begin cb_end bm_end bytes' s' s_post` by (
+           simp [Abbr `s_post`] \\ MATCH_MP_TAC mk_real_inst_if_sat
+           \\ qexists_tac `s''` \\ simp [pan_inst_det_Q_def] \\ qexists_tac `k` \\ simp [])
+      \\ `∀j. targetSem$evaluate rmc ffi_s (SUC j) s' = targetSem$evaluate rmc ffi_s j s_post` by (
+           gen_tac
+           \\ simp [Once targetSemTheory.evaluate_def, Abbr `rmc`, real_mc_def, pan_mc_slot_def,
+                    arm8_target_real_def, arm8_targetTheory.arm8_target_def,
+                    targetSemTheory.apply_oracle_def, targetSemTheory.read_ffi_bytearray_def,
+                    shift_pan_inst_det_if, Abbr `s_post`]
+           \\ `s'.PC ∉ pan_prog_addresses_slot cb_end bm_end` by metis_tac [] \\ simp [])
+      \\ `targetSem$evaluate rmc ffi_s ck' s_post = (Halt Success, ms_end, st_end)` by fs []
+      \\ `∀j. FST (targetSem$evaluate rmc ffi_s j s_post) ≠ Error` by
+           (gen_tac \\ qpat_x_assum `∀j. FST (targetSem$evaluate rmc ffi_s j s') ≠ Error` (qspec_then `SUC j` mp_tac) \\ simp [])
+      \\ qpat_x_assum `∀s' ffi_s. _` (qspecl_then [`s_post`, `ffi_s`] mp_tac)
+      \\ impl_tac >- (fs [install_return_ok_slot_def] \\ metis_tac [])
+      \\ strip_tac
+      \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f`
+      \\ simp []
+      \\ irule relationTheory.RTC_RTC \\ qexists_tac `([], out_cur, s_post)`
+      \\ simp [] \\ fs [pan_inst_det_Q_def] \\ irule det_run_imp_rtc \\ qexists_tac `m` \\ simp [])
     >- (
       `∃bytes' bytes2'.
          read_bytearray (s'.REG 0w) (w2n (s'.REG 1w))
@@ -929,11 +1056,11 @@ Proof
        \\ Cases_on `bytes2` \\ fs [listTheory.ZIP])
   \\ qpat_x_assum `∀n rn sn shim_ws cb_begin cb_end bm_end B tail_bs ffi s. _`
        (qspecl_then [`n`, `rn`, `sn`, `shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `B`, `tail_bs`,
-                     `ffi'`, `s1`, `FLAT rest_inps ++ tail_bs`, `out_cur`, `t`, `ms_end`, `st_end`] mp_tac)
+                     `ffi'`, `s1`, `FLAT rest_inps ++ tail_bs`, `out_cur`, `ms_end`, `st_end`] mp_tac)
   \\ simp [LET_THM]
   \\ impl_tac >- gvs [ffi_return_ok_slot_def]
   \\ strip_tac
-  \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f` \\ qexists_tac `ec`
+  \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f`
   \\ simp [] \\ fs [] \\ metis_tac [relationTheory.RTC_RTC]
 QED
 
@@ -949,7 +1076,7 @@ Theorem frame_post_err_nrc_safety[local]:
   ∀ksteps n rn sn shim_ws cb_begin cb_end bm_end allow_err B P ffi_cur s_cur inp_cur out_cur inp_f out_f ms_f ec ck t ms_end st_end.
     let rmc = real_mc B (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
                            (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P)
-                           pan_real_install_if) in
+                           (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)) in
       0 < n ∧ sn ≠ rn ∧ sn ≠ «» ∧ rn ≠ «» ∧
       shim_common_words_ok shim_ws ∧
       slot_layout_ok cb_begin cb_end bm_end ∧
@@ -965,14 +1092,14 @@ Theorem frame_post_err_nrc_safety[local]:
           ksteps (inp_cur, out_cur, s_cur) (inp_f, out_f, ms_f) ∧
       svc_exit_group_rel ec ms_f ⇒
       out_f = out_cur ∧
-      (ec = 0w ∨ ec = 1w ∨ ec = 2w) ∧
+      (ec = 0w ∨ ec = 1w) ∧
       (ec = 0w ⇒ t = Success ∧ st_end.io_events = ffi_cur.io_events)
 Proof
   HO_MATCH_MP_TAC arithmeticTheory.COMPLETE_INDUCTION \\ gen_tac \\ strip_tac
   \\ rpt gen_tac \\ simp [LET_THM]
   \\ qabbrev_tac `rmc = real_mc B (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
                            (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P)
-                           pan_real_install_if)`
+                           (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q))`
   \\ strip_tac
   \\ drule pan_veneer_facts_slot \\ strip_tac
   \\ qspecl_then [`n`, `rn`, `sn`, `shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `B`, `P`, `ffi_cur`, `s_cur`]
@@ -1011,12 +1138,38 @@ Proof
     \\ disch_then (qspec_then `ck'` assume_tac)
     \\ Cases_on `s_cur.REG 0w = 0w` \\ fs [])
   >- (
-    qspecl_then [`shim_ws`, `cb_begin`, `cb_end`, `bm_end`,
-                 `if allow_err then svc_read_rel else svc_read_noerr_rel`,
-                 `if allow_err then svc_write_rel else svc_write_noerr_rel`,
-                 `ksteps`, `s_cur`, `inp_cur`, `out_cur`, `inp_f`, `out_f`, `ms_f`, `ec`]
-      mp_tac cake_install_universal_slot
-    \\ impl_tac >- simp [] \\ strip_tac \\ simp [])
+    `aligned 2 (s_cur.REG 30w) ∧ untagged (s_cur.REG 30w) ∧
+     ∃bytes. read_bytearray (s_cur.REG 0w) (w2n (s_cur.REG 1w))
+               (λa. if a ∈ pan_prog_addresses_slot cb_end bm_end then SOME (s_cur.MEM a) else NONE) = SOME bytes` by simp []
+    \\ drule_all cake_install_det_slot \\ strip_tac
+    \\ qabbrev_tac `s_post = mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q 0 (bytes, s_cur)`
+    \\ `pan_inst_det_Q 0 bytes s_cur s_post ∧
+        install_return_ok_slot shim_ws cb_begin cb_end bm_end bytes s_cur s_post` by (
+         simp [Abbr `s_post`] \\ MATCH_MP_TAC mk_real_inst_if_sat
+         \\ qexists_tac `s'` \\ simp [pan_inst_det_Q_def] \\ qexists_tac `k` \\ simp [])
+    \\ qpat_x_assum `pan_inst_det_Q _ _ _ _` (strip_assume_tac o REWRITE_RULE [pan_inst_det_Q_def])
+    \\ qpat_x_assum `det_run k s_cur s'` kall_tac
+    \\ drule_all det_run_peel_nrc \\ strip_tac
+    \\ Cases_on `ck` >- (qpat_x_assum `targetSem$evaluate _ _ 0 _ = _` mp_tac \\ simp [Once targetSemTheory.evaluate_def])
+    \\ rename1 `targetSem$evaluate rmc ffi_cur (SUC ck') s_cur = _`
+    \\ `∀j. targetSem$evaluate rmc ffi_cur (SUC j) s_cur = targetSem$evaluate rmc ffi_cur j s_post` by (
+         gen_tac
+         \\ simp [Once targetSemTheory.evaluate_def, Abbr `rmc`, real_mc_def, pan_mc_slot_def,
+                  arm8_target_real_def, arm8_targetTheory.arm8_target_def,
+                  targetSemTheory.apply_oracle_def, targetSemTheory.read_ffi_bytearray_def,
+                  shift_pan_inst_det_if, Abbr `s_post`]
+         \\ `s_cur.PC ∉ pan_prog_addresses_slot cb_end bm_end` by metis_tac [] \\ simp [])
+    \\ `targetSem$evaluate rmc ffi_cur ck' s_post = (Halt t, ms_end, st_end)` by fs []
+    \\ `∀j. FST (targetSem$evaluate rmc ffi_cur j s_post) ≠ Error` by
+         (gen_tac \\ qpat_x_assum `∀j. FST (targetSem$evaluate rmc ffi_cur j s_cur) ≠ Error` (qspec_then `SUC j` mp_tac) \\ simp [])
+    \\ qpat_x_assum `∀m'. m' < ksteps ⇒ _` (qspec_then `ksteps - m` mp_tac)
+    \\ impl_tac >- decide_tac
+    \\ disch_then (qspecl_then [`n`, `rn`, `sn`, `shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `allow_err`, `B`, `P`,
+                                `ffi_cur`, `s_post`, `inp_cur`, `out_cur`, `inp_f`, `out_f`, `ms_f`, `ec`,
+                                `ck'`, `t`, `ms_end`, `st_end`] mp_tac)
+    \\ simp [LET_THM]
+    \\ impl_tac >- (fs [install_return_ok_slot_def] \\ metis_tac [])
+    \\ simp [])
   >- (
     Cases_on `ck` >- (qpat_x_assum `targetSem$evaluate _ _ 0 _ = _` mp_tac \\ simp [Once targetSemTheory.evaluate_def])
     \\ rename1 `targetSem$evaluate rmc ffi_cur (SUC ck') s_cur = _`
@@ -1030,7 +1183,7 @@ Proof
     \\ simp [] \\ strip_tac
     \\ `targetSem$evaluate rmc ffi_cur (SUC ck') s_cur =
         targetSem$evaluate (real_mc B (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + 1))) pan_real_install_if))
+                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + 1))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
           ffi' ck' (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P 0 (0, new_bs, s_cur))` by (
          CONV_TAC (LHS_CONV (ONCE_REWRITE_CONV [targetSemTheory.evaluate_def]))
          \\ simp [Abbr `rmc`, real_mc_def, pan_mc_slot_def,
@@ -1040,7 +1193,7 @@ Proof
                   shift_mk_real_ffi_if])
     \\ `ffi'.io_events ≼ st_end.io_events` by (
          qspecl_then [`real_mc B (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                        (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + 1))) pan_real_install_if)`,
+                        (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + 1))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q))`,
                       `ffi'`, `ck'`, `mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P 0 (0, new_bs, s_cur)`]
            mp_tac targetPropsTheory.evaluate_io_events_mono
          \\ pop_assum (fn th => simp [SYM th]))
@@ -1064,7 +1217,7 @@ Proof
   \\ simp [] \\ strip_tac
   \\ `targetSem$evaluate rmc ffi_cur (SUC ck') s_cur =
       targetSem$evaluate (real_mc B (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                 (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + 1))) pan_real_install_if))
+                 (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + 1))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
         ffi' ck' (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P 0 (1, new_bs, s_cur))` by (
        CONV_TAC (LHS_CONV (ONCE_REWRITE_CONV [targetSemTheory.evaluate_def]))
        \\ simp [Abbr `rmc`, real_mc_def, pan_mc_slot_def,
@@ -1074,7 +1227,7 @@ Proof
                 shift_mk_real_ffi_if])
   \\ `ffi'.io_events ≼ st_end.io_events` by (
        qspecl_then [`real_mc B (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                      (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + 1))) pan_real_install_if)`,
+                      (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + 1))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q))`,
                     `ffi'`, `ck'`, `mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P 0 (1, new_bs, s_cur)`]
          mp_tac targetPropsTheory.evaluate_io_events_mono
        \\ pop_assum (fn th => simp [SYM th]))
@@ -1125,11 +1278,11 @@ Theorem frame_pre_err_nrc_safety[local]:
        let rmc0 = real_mc (bits_of ms0)
                     (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
                        (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P)
-                       pan_real_install_if) in
+                       (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)) in
        let rmc_cur = real_mc (bits_of ms0)
                        (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
                           (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + LENGTH posts)))
-                          pan_real_install_if) in
+                          (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)) in
        ∃ffi_cur.
          ffi_cur.oracle = frame_ffi_oracle n rn sn ∧
          ffi_cur.ffi_state = <| inputs := extra_in; outputs := sent_so_far; write_limit := wlim_rem |> ∧
@@ -1140,7 +1293,7 @@ Theorem frame_pre_err_nrc_safety[local]:
                     (if allow_err then svc_write_rel else svc_write_noerr_rel))
         ksteps (inp_cur, out_cur, s_cur) (inp_f, out_f, ms_f) ∧
     svc_exit_group_rel ec ms_f ⇒
-    (ec = 0w ∨ ec = 1w ∨ ec = 2w) ∧
+    (ec = 0w ∨ ec = 1w) ∧
     out_f ≼ FLAT (SND (frame_run dec enc stepf init (chunks_n n inp))) ∧
     (¬allow_err ∧ ec = 0w ⇒ out_f = FLAT (SND (frame_run dec enc stepf init (chunks_n n inp))))
 Proof
@@ -1164,7 +1317,7 @@ Proof
         let rmc_c = real_mc (bits_of ms0)
                       (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
                          (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P_c)
-                         pan_real_install_if) in
+                         (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)) in
         ∃evs.
           stop_after_err n evs ∧
           sent_frames_of n sn evs =
@@ -1184,8 +1337,8 @@ Proof
        \\ qspecl_then [`shim_ws`, `sn`, `rn`, `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
                        `ms0`, `initial_ffi_state (frame_ffi_oracle n rn sn) io_c`,
                        `mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P_c`,
-                       `pan_real_install_if`, `evs`] mp_tac pan_compile_exact_slot
-       \\ impl_tac >- (fs [pan_compiled_slot_ok_def, mk_real_ffi_if_slot_ok])
+                       `(mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)`, `evs`] mp_tac pan_compile_exact_slot
+       \\ impl_tac >- (fs [pan_compiled_slot_ok_def, mk_real_ffi_inst_if_slot_ok])
        \\ simp [LET_THM] \\ strip_tac
        \\ qexists_tac `evs` \\ simp [] \\ metis_tac [])
   \\ `∃ffi0.
@@ -1193,11 +1346,11 @@ Proof
         let rmc0 = real_mc (bits_of ms0)
                      (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
                         (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P0)
-                        pan_real_install_if) in
+                        (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)) in
         let rmc_c = real_mc (bits_of ms0)
                       (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
                          (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P0 (k + LENGTH posts)))
-                         pan_real_install_if) in
+                         (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)) in
         ffi0.oracle = frame_ffi_oracle n rn sn ∧
         ffi0.ffi_state = <| inputs := chunks_n n inp_cur; outputs := sent_so_far; write_limit := NONE |> ∧
         sent_frames_of n sn ffi0.io_events = sent_so_far ∧
@@ -1253,7 +1406,7 @@ Proof
       \\ `∀j. FST (targetSem$evaluate (real_mc (bits_of ms0)
                       (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
                          (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + LENGTH posts)))
-                         pan_real_install_if))
+                         (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
                     ffi_cur j s_cur) ≠ Error` by
            (gen_tac \\ qpat_x_assum `∀j. FST (targetSem$evaluate _ _ j (FUNPOW _ _ _)) ≠ Error` (qspec_then `j + step_cnt` mp_tac) \\ simp [])
       \\ qspecl_then [`n`, `rn`, `sn`, `shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `bits_of ms0`,
@@ -1279,7 +1432,7 @@ Proof
     \\ impl_tac >- simp [chunks_n_every_len]
     \\ disch_then (strip_assume_tac o SIMP_RULE (srw_ss()) [LET_THM])
     \\ `targetSem$evaluate (real_mc (bits_of ms0) (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P0) pan_real_install_if))
+                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P0) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
           (initial_ffi_state (frame_ffi_oracle n rn sn) <| inputs := chunks_n n inp; outputs := []; write_limit := NONE |>)
           (step_cnt + 1) (FUNPOW arm8$Next 43 ms0) =
         (if s_cur.REG 0w = 0w then Halt Success else Halt Resource_limit_hit, s_cur, ffi0)` by
@@ -1296,35 +1449,56 @@ Proof
     \\ (Cases_on `s_cur.REG 0w = 0w` \\ simp [])
     \\ strip_tac \\ rveq \\ simp [limit_frames_def])
   >- (
-    (* Case 3: Install veneer *)
-    qspecl_then [`shim_ws`, `cb_begin`, `cb_end`, `bm_end`,
-                 `if allow_err then svc_read_rel else svc_read_noerr_rel`,
-                 `if allow_err then svc_write_rel else svc_write_noerr_rel`,
-                 `ksteps`, `s_cur`, `inp_cur`, `out_cur`, `inp_f`, `out_f`, `ms_f`, `ec`]
-      mp_tac cake_install_universal_slot
-    \\ impl_tac >- simp [] \\ strip_tac
-    \\ qpat_assum `∀io_c P_c. _`
-         (qspecl_then [`<| inputs := chunks_n n inp; outputs := []; write_limit := NONE |>`, `P0`] mp_tac)
-    \\ impl_tac >- simp [chunks_n_every_len]
-    \\ disch_then (strip_assume_tac o SIMP_RULE (srw_ss()) [LET_THM])
-    \\ `targetSem$evaluate (real_mc (bits_of ms0) (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P0) pan_real_install_if))
-          (initial_ffi_state (frame_ffi_oracle n rn sn) <| inputs := chunks_n n inp; outputs := []; write_limit := NONE |>)
-          (ck + step_cnt) (FUNPOW arm8$Next 43 ms0) = (Halt Success, ms_end, st_end)` by
-         (irule targetPropsTheory.evaluate_add_clock \\ simp [])
-    \\ `ffi0.io_events ≼ st_end.io_events` by (
-         qspecl_then [`real_mc (bits_of ms0)
-                        (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                           (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P0 (k + LENGTH posts)))
-                           pan_real_install_if)`,
-                      `ffi0`, `ck`, `s_cur`] mp_tac targetPropsTheory.evaluate_io_events_mono
-         \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ (FUNPOW _ _ _) = targetSem$evaluate _ ffi0 k _`
-              (fn th => simp [GSYM th]))
-    \\ `sent_frames_of n sn ffi0.io_events ≼ sent_frames_of n sn st_end.io_events` by simp [sent_frames_of_prefix]
-    \\ `sent_so_far ≼ SND (frame_run dec enc stepf init (chunks_n n inp))` by (
-         qpat_x_assum `sent_frames_of n sn ffi0.io_events ≼ _` mp_tac
-         \\ simp [limit_frames_def])
-    \\ rveq \\ simp [FLAT_prefix])
+    (* Case 3: Install veneer — overlap-safe guarded copy *)
+    `aligned 2 (s_cur.REG 30w) ∧ untagged (s_cur.REG 30w) ∧
+     ∃bytes. read_bytearray (s_cur.REG 0w) (w2n (s_cur.REG 1w))
+               (λa. if a ∈ pan_prog_addresses_slot cb_end bm_end then SOME (s_cur.MEM a) else NONE) = SOME bytes` by simp []
+    \\ drule_all cake_install_det_slot \\ strip_tac
+    \\ qabbrev_tac `s_post = mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q 0 (bytes, s_cur)`
+    \\ `pan_inst_det_Q 0 bytes s_cur s_post ∧
+        install_return_ok_slot shim_ws cb_begin cb_end bm_end bytes s_cur s_post` by (
+         simp [Abbr `s_post`] \\ MATCH_MP_TAC mk_real_inst_if_sat
+         \\ qexists_tac `s'` \\ simp [pan_inst_det_Q_def] \\ qexists_tac `k` \\ simp [])
+    \\ qpat_x_assum `pan_inst_det_Q _ _ _ _` (strip_assume_tac o REWRITE_RULE [pan_inst_det_Q_def])
+    \\ qpat_x_assum `det_run k s_cur s'` kall_tac
+    \\ drule_all det_run_peel_nrc \\ strip_tac
+    \\ qpat_x_assum `∀m'. m' < ksteps ⇒ _` (qspec_then `ksteps - m` mp_tac)
+    \\ impl_tac >- decide_tac
+    \\ disch_then (qspecl_then [`n`, `rn`, `sn`, `shim_ws`, `dec`, `enc`, `stepf`, `init`,
+                                `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
+                                `allow_err`, `ms0`, `inp`, `r`, `w`, `inp_cur`, `out_cur`,
+                                `s_post`, `inp_f`, `out_f`, `ms_f`, `ec`,
+                                `posts`, `sent_so_far`, `step_cnt + 1`] mp_tac)
+    \\ simp [LET_THM]
+    \\ impl_tac
+    >- (
+      simp [] \\ rpt conj_tac >- fs [install_return_ok_slot_def] >- fs [install_return_ok_slot_def]
+      >- fs [install_return_ok_slot_def] >- fs [install_return_ok_slot_def]
+      \\ rpt gen_tac \\ strip_tac
+      \\ qpat_assum `∀extra_in wlim_rem P. _` (qspecl_then [`extra_in`, `wlim_rem`, `P`] mp_tac)
+      \\ impl_tac >- simp []
+      \\ disch_then (strip_assume_tac o SIMP_RULE (srw_ss() ++ numSimps.ARITH_ss) [LET_THM])
+      \\ qexists_tac `ffi_cur` \\ simp []
+      \\ `∀k1. targetSem$evaluate (real_mc (bits_of ms0)
+                (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
+                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + LENGTH posts)))
+                   (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
+              ffi_cur (SUC k1) s_cur =
+              targetSem$evaluate (real_mc (bits_of ms0)
+                (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
+                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + LENGTH posts)))
+                   (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
+              ffi_cur k1 s_post` by (
+           qx_gen_tac `k1`
+           \\ simp [Once targetSemTheory.evaluate_def, real_mc_def, pan_mc_slot_def,
+                    arm8_target_real_def, arm8_targetTheory.arm8_target_def,
+                    targetSemTheory.apply_oracle_def, targetSemTheory.read_ffi_bytearray_def,
+                    shift_pan_inst_det_if, Abbr `s_post`]
+           \\ `s_cur.PC ∉ pan_prog_addresses_slot cb_end bm_end` by metis_tac [] \\ simp [])
+      \\ qx_gen_tac `k1`
+      \\ qpat_x_assum `∀k. targetSem$evaluate _ _ _ (FUNPOW _ _ _) = targetSem$evaluate _ ffi_cur _ _` (qspec_then `SUC k1` mp_tac)
+      \\ simp [arithmeticTheory.ADD1, arithmeticTheory.ADD_CLAUSES])
+    \\ simp [])
   >- (
     (* Case 4: send veneer *)
     `∃bytes bytes2.
@@ -1368,11 +1542,11 @@ Proof
              \\ simp [rich_listTheory.EL_LENGTH_APPEND])
         \\ `∀k. targetSem$evaluate (real_mc (bits_of ms0)
                   (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                     (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + LENGTH posts))) pan_real_install_if))
+                     (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + LENGTH posts))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
                 ffi_cur (SUC k) s_cur =
                 targetSem$evaluate (real_mc (bits_of ms0)
                   (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                     (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + (LENGTH posts + 1)))) pan_real_install_if))
+                     (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + (LENGTH posts + 1)))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
                 ffi' k s'` by (
              gen_tac
              \\ simp [Once targetSemTheory.evaluate_def, real_mc_def, pan_mc_slot_def,
@@ -1423,11 +1597,11 @@ Proof
              \\ simp [rich_listTheory.EL_LENGTH_APPEND])
         \\ `∀k. targetSem$evaluate (real_mc (bits_of ms0)
                   (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                     (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + LENGTH posts))) pan_real_install_if))
+                     (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + LENGTH posts))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
                 ffi_cur (SUC k) s_cur =
                 targetSem$evaluate (real_mc (bits_of ms0)
                   (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                     (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + (LENGTH posts + 1)))) pan_real_install_if))
+                     (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + (LENGTH posts + 1)))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
                 ffi' k s'` by (
              gen_tac
              \\ simp [Once targetSemTheory.evaluate_def, real_mc_def, pan_mc_slot_def,
@@ -1458,15 +1632,15 @@ Proof
     \\ `mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P1 (k + LENGTH posts)) 0 (0, 1w :: DROP 1 bytes2, s_cur) = s'` by (
          irule mk_real_ffi_if_select \\ simp [Abbr `P1`, mk_prefix_P_def, rich_listTheory.EL_LENGTH_APPEND])
     \\ qabbrev_tac `io_err = <| inputs := chunks_n n inp; outputs := []; write_limit := SOME w |>`
-    \\ qabbrev_tac `rmc1 = real_mc (bits_of ms0) (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn] (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P1) pan_real_install_if)`
+    \\ qabbrev_tac `rmc1 = real_mc (bits_of ms0) (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn] (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P1) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q))`
     \\ qabbrev_tac `rmc_post = real_mc (bits_of ms0)
-                     (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn] (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P1 (k + (LENGTH posts + 1)))) pan_real_install_if)`
+                     (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn] (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P1 (k + (LENGTH posts + 1)))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q))`
     \\ `∀k. targetSem$evaluate rmc1 (initial_ffi_state (frame_ffi_oracle n rn sn) io_err) (step_cnt + 1 + k) (FUNPOW arm8$Next 43 ms0) =
             targetSem$evaluate rmc_post ffi' k s'` by (
          gen_tac
          \\ `targetSem$evaluate rmc1 (initial_ffi_state (frame_ffi_oracle n rn sn) io_err) (step_cnt + 1 + k) (FUNPOW arm8$Next 43 ms0) =
              targetSem$evaluate (real_mc (bits_of ms0)
-               (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn] (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P1 (k + LENGTH posts))) pan_real_install_if))
+               (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn] (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P1 (k + LENGTH posts))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
                ffi_cur (SUC k) s_cur` by (
               qpat_x_assum `∀k. targetSem$evaluate _ _ _ (FUNPOW _ _ _) = targetSem$evaluate _ ffi_cur _ _` (qspec_then `SUC k` mp_tac)
               \\ simp [Abbr `io_err`, Abbr `rmc1`, arithmeticTheory.ADD1, arithmeticTheory.ADD_CLAUSES])
@@ -1569,11 +1743,11 @@ Proof
            \\ simp [rich_listTheory.EL_LENGTH_APPEND])
       \\ `∀k. targetSem$evaluate (real_mc (bits_of ms0)
                 (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + LENGTH posts))) pan_real_install_if))
+                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + LENGTH posts))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
               ffi_cur (SUC k) s_cur =
               targetSem$evaluate (real_mc (bits_of ms0)
                 (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + (LENGTH posts + 1)))) pan_real_install_if))
+                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + (LENGTH posts + 1)))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
               ffi' k s'` by (
            gen_tac
            \\ simp [Once targetSemTheory.evaluate_def, real_mc_def, pan_mc_slot_def,
@@ -1620,11 +1794,11 @@ Proof
            \\ simp [rich_listTheory.EL_LENGTH_APPEND])
       \\ `∀k. targetSem$evaluate (real_mc (bits_of ms0)
                 (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + LENGTH posts))) pan_real_install_if))
+                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + LENGTH posts))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
               ffi_cur (SUC k) s_cur =
               targetSem$evaluate (real_mc (bits_of ms0)
                 (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn]
-                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + (LENGTH posts + 1)))) pan_real_install_if))
+                   (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P (k + (LENGTH posts + 1)))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
               ffi' k s'` by (
            gen_tac
            \\ simp [Once targetSemTheory.evaluate_def, real_mc_def, pan_mc_slot_def,
@@ -1651,15 +1825,15 @@ Proof
   \\ `mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P1 (k + LENGTH posts)) 0 (1, 1w :: DROP 1 bytes2, s_cur) = s'` by (
        irule mk_real_ffi_if_select \\ simp [Abbr `P1`, mk_prefix_P_def, rich_listTheory.EL_LENGTH_APPEND])
   \\ qabbrev_tac `io_eof = <| inputs := TAKE r (chunks_n n inp); outputs := []; write_limit := NONE |>`
-  \\ qabbrev_tac `rmc1 = real_mc (bits_of ms0) (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn] (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P1) pan_real_install_if)`
+  \\ qabbrev_tac `rmc1 = real_mc (bits_of ms0) (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn] (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end P1) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q))`
   \\ qabbrev_tac `rmc_post = real_mc (bits_of ms0)
-                   (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn] (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P1 (k + (LENGTH posts + 1)))) pan_real_install_if)`
+                   (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn] (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P1 (k + (LENGTH posts + 1)))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q))`
   \\ `∀k. targetSem$evaluate rmc1 (initial_ffi_state (frame_ffi_oracle n rn sn) io_eof) (step_cnt + 1 + k) (FUNPOW arm8$Next 43 ms0) =
           targetSem$evaluate rmc_post ffi' k s'` by (
        gen_tac
        \\ `targetSem$evaluate rmc1 (initial_ffi_state (frame_ffi_oracle n rn sn) io_eof) (step_cnt + 1 + k) (FUNPOW arm8$Next 43 ms0) =
            targetSem$evaluate (real_mc (bits_of ms0)
-             (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn] (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P1 (k + LENGTH posts))) pan_real_install_if))
+             (pan_mc_slot cb_end bm_end [ExtCall sn; ExtCall rn] (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (λk. P1 (k + LENGTH posts))) (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)))
              ffi_cur (SUC k) s_cur` by (
             qpat_x_assum `∀k. targetSem$evaluate _ _ _ (FUNPOW _ _ _) = targetSem$evaluate _ ffi_cur _ _` (qspec_then `SUC k` mp_tac)
             \\ simp [Abbr `io_eof`, Abbr `rmc1`, arithmeticTheory.ADD1, arithmeticTheory.ADD_CLAUSES])
@@ -1773,15 +1947,16 @@ Theorem pan_frame_kernel_compose:
                 rmc.target = arm8_target_real (bits_of ms0) ∧
                 ¬machine_sem rmc (initial_ffi_state (frame_ffi_oracle n rn sn) io) ms1 Fail) ∧
          (∀inp:word8 list.
-            ∃inp_f out_f ms_f exit_code.
+            ∃inp_f out_f ms_f.
               RTC (whole_step svc_read_noerr_rel svc_write_noerr_rel)
                 (inp, [], ms0) (inp_f, out_f, ms_f) ∧
-              svc_exit_group_rel exit_code ms_f) ∧
+              svc_exit_group_rel 0w ms_f ∧
+              out_f = FLAT (SND (frame_run dec enc stepf init (chunks_n n inp)))) ∧
          (∀(inp:word8 list) inp_f out_f ms_f exit_code.
             RTC (whole_step svc_read_rel svc_write_rel)
               (inp, [], ms0) (inp_f, out_f, ms_f) ∧
             svc_exit_group_rel exit_code ms_f ⇒
-              (exit_code = 0w ∨ exit_code = 1w ∨ exit_code = 2w) ∧
+              (exit_code = 0w ∨ exit_code = 1w) ∧
               list$isPREFIX out_f
                 (FLAT (SND (frame_run dec enc stepf init (chunks_n n inp))))) ∧
          (∀(inp:word8 list) inp_f out_f ms_f exit_code.
@@ -1816,85 +1991,100 @@ Proof
          \\ qspecl_then [`shim_ws`, `cb_begin`, `cb_end`, `bm_end`, `ms0`]
               mp_tac startup_to_cake_main_slot
          \\ simp [LET_THM])
-    \\ rpt conj_tac
-    >- (
-      rpt gen_tac \\ strip_tac \\ simp [LET_THM]
-      \\ qpat_assum `∀mem io. _` (qspecl_then [`(FUNPOW arm8$Next 43 ms0).MEM`, `io`] mp_tac)
-      \\ impl_tac >- simp [] \\ strip_tac
-      \\ qspecl_then [`shim_ws`, `sn`, `rn`, `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
-                      `ms0`, `initial_ffi_state (frame_ffi_oracle n rn sn) io`,
-                      `ffi_if`, `inst_if`, `evs`] mp_tac pan_compile_exact_slot
-      \\ impl_tac >- fs [pan_compiled_slot_ok_def]
-      \\ simp [LET_THM, real_mc_def])
-    >- (
-      gen_tac
-      \\ qspecl_then [`n`, `inp`] mp_tac chunks_n_split_tail
-      \\ impl_tac >- simp [] \\ strip_tac
-      \\ qpat_assum `∀mem io. _`
-           (qspecl_then [`(FUNPOW arm8$Next 43 ms0).MEM`,
-                         `<| inputs := chunks_n n inp; outputs := []; write_limit := NONE |>`] mp_tac)
-      \\ impl_tac >- simp [chunks_n_every_len] \\ strip_tac
-      \\ qspecl_then [`shim_ws`, `sn`, `rn`, `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
-                      `ms0`,
-                      `initial_ffi_state (frame_ffi_oracle n rn sn) <| inputs := chunks_n n inp; outputs := []; write_limit := NONE |>`,
-                      `mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (noerr_ffi_P n cb_end bm_end tail_bs)`,
-                      `pan_real_install_if`, `evs`] mp_tac pan_compile_exact_slot
-      \\ impl_tac >- fs [pan_compiled_slot_ok_def, mk_real_ffi_if_slot_ok]
-      \\ simp [LET_THM] \\ strip_tac
-      \\ qspecl_then [`ck`, `n`, `rn`, `sn`, `shim_ws`, `cb_begin`, `cb_end`, `bm_end`,
-                      `bits_of ms0`, `tail_bs`,
-                      `initial_ffi_state (frame_ffi_oracle n rn sn) <| inputs := chunks_n n inp; outputs := []; write_limit := NONE |>`,
-                      `FUNPOW arm8$Next 43 ms0`, `inp`, `[]`, `Success`, `ms_end`, `st_end`]
-           mp_tac frame_liveness_eval_rtc
-      \\ simp [LET_THM]
-      \\ impl_tac >- (
-           rpt conj_tac
-           \\ TRY (first_assum ACCEPT_TAC)
-           \\ simp [ffiTheory.initial_ffi_state_def, chunks_n_every_len])
-      \\ strip_tac
-      \\ qexists_tac `inp_f` \\ qexists_tac `out_f` \\ qexists_tac `ms_f` \\ qexists_tac `ec`
-      \\ simp []
-      \\ irule relationTheory.RTC_RTC
-      \\ qexists_tac `(inp, [], FUNPOW arm8$Next 43 ms0)`
-      \\ simp []
-      \\ irule det_run_imp_rtc \\ qexists_tac `43` \\ simp [])
-    >- (
-      rpt gen_tac \\ strip_tac
-      \\ qpat_x_assum `RTC _ _ _` (strip_assume_tac o REWRITE_RULE [arithmeticTheory.RTC_eq_NRC])
-      \\ drule_all det_run_peel_nrc \\ strip_tac
-      \\ qspecl_then [`n' - 43`, `n`, `rn`, `sn`, `shim_ws`, `dec`, `enc`, `stepf`, `init`,
-                      `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
-                      `T`, `ms0`, `inp`, `0`, `0`, `inp`, `[]`,
-                      `FUNPOW arm8$Next 43 ms0`, `inp_f`, `out_f`, `ms_f`, `exit_code`,
-                      `[]`, `[]`, `0`] mp_tac frame_pre_err_nrc_safety
-      \\ simp [LET_THM]
-      \\ impl_tac
-      >- (
-        simp [] \\ rpt gen_tac \\ strip_tac
-        \\ qexists_tac `initial_ffi_state (frame_ffi_oracle n rn sn) <| inputs := extra_in; outputs := []; write_limit := wlim_rem |>`
-        \\ simp [ffiTheory.initial_ffi_state_def, sent_frames_of_def]
-        \\ `OPTION_MAP (λd. d) wlim_rem = wlim_rem` by (Cases_on `wlim_rem` \\ simp [])
-        \\ `(λk. P k) = P` by simp [FUN_EQ_THM]
-        \\ simp [])
-      \\ simp [])
-    \\ rpt gen_tac \\ strip_tac
-    \\ qpat_x_assum `RTC _ _ _` (strip_assume_tac o REWRITE_RULE [arithmeticTheory.RTC_eq_NRC])
-    \\ drule_all det_run_peel_nrc \\ strip_tac
-    \\ qspecl_then [`n' - 43`, `n`, `rn`, `sn`, `shim_ws`, `dec`, `enc`, `stepf`, `init`,
-                    `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
-                    `F`, `ms0`, `inp`, `0`, `0`, `inp`, `[]`,
-                    `FUNPOW arm8$Next 43 ms0`, `inp_f`, `out_f`, `ms_f`, `0w`,
-                    `[]`, `[]`, `0`] mp_tac frame_pre_err_nrc_safety
-    \\ simp [LET_THM]
-    \\ impl_tac
-    >- (
-      simp [] \\ rpt gen_tac \\ strip_tac
-      \\ qexists_tac `initial_ffi_state (frame_ffi_oracle n rn sn) <| inputs := extra_in; outputs := []; write_limit := wlim_rem |>`
-      \\ simp [ffiTheory.initial_ffi_state_def, sent_frames_of_def]
-      \\ `OPTION_MAP (λd. d) wlim_rem = wlim_rem` by (Cases_on `wlim_rem` \\ simp [])
-      \\ `(λk. P k) = P` by simp [FUN_EQ_THM]
-      \\ simp [])
-    \\ simp [])
+    \\ `∀(inp:word8 list) inp_f out_f ms_f.
+          RTC (whole_step svc_read_noerr_rel svc_write_noerr_rel)
+            (inp, [], ms0) (inp_f, out_f, ms_f) ∧
+          svc_exit_group_rel 0w ms_f ⇒
+          out_f = FLAT (SND (frame_run dec enc stepf init (chunks_n n inp)))` by (
+         rpt gen_tac \\ strip_tac
+         \\ qpat_x_assum `RTC _ _ _` (strip_assume_tac o REWRITE_RULE [arithmeticTheory.RTC_eq_NRC])
+         \\ drule_all det_run_peel_nrc \\ strip_tac
+         \\ qspecl_then [`n' - 43`, `n`, `rn`, `sn`, `shim_ws`, `dec`, `enc`, `stepf`, `init`,
+                         `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
+                         `F`, `ms0`, `inp`, `0`, `0`, `inp`, `[]`,
+                         `FUNPOW arm8$Next 43 ms0`, `inp_f`, `out_f`, `ms_f`, `0w`,
+                         `[]`, `[]`, `0`] mp_tac frame_pre_err_nrc_safety
+         \\ simp [LET_THM]
+         \\ impl_tac
+         >- (
+           simp [] \\ rpt gen_tac \\ strip_tac
+           \\ qexists_tac `initial_ffi_state (frame_ffi_oracle n rn sn) <| inputs := extra_in; outputs := []; write_limit := wlim_rem |>`
+           \\ simp [ffiTheory.initial_ffi_state_def, sent_frames_of_def]
+           \\ `OPTION_MAP (λd. d) wlim_rem = wlim_rem` by (Cases_on `wlim_rem` \\ simp [])
+           \\ `(λk. P k) = P` by simp [FUN_EQ_THM]
+           \\ simp [])
+         \\ simp [])
+    \\ pop_assum (fn h_exact =>
+       rpt conj_tac
+       >- (
+         rpt gen_tac \\ strip_tac \\ simp [LET_THM]
+         \\ qpat_assum `∀mem io. _` (qspecl_then [`(FUNPOW arm8$Next 43 ms0).MEM`, `io`] mp_tac)
+         \\ impl_tac >- simp [] \\ strip_tac
+         \\ qspecl_then [`shim_ws`, `sn`, `rn`, `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
+                         `ms0`, `initial_ffi_state (frame_ffi_oracle n rn sn) io`,
+                         `ffi_if`, `inst_if`, `evs`] mp_tac pan_compile_exact_slot
+         \\ impl_tac >- fs [pan_compiled_slot_ok_def]
+         \\ simp [LET_THM, real_mc_def])
+       >- (
+         gen_tac
+         \\ qspecl_then [`n`, `inp`] mp_tac chunks_n_split_tail
+         \\ impl_tac >- simp [] \\ strip_tac
+         \\ qpat_assum `∀mem io. _`
+              (qspecl_then [`(FUNPOW arm8$Next 43 ms0).MEM`,
+                            `<| inputs := chunks_n n inp; outputs := []; write_limit := NONE |>`] mp_tac)
+         \\ impl_tac >- simp [chunks_n_every_len] \\ strip_tac
+         \\ qspecl_then [`shim_ws`, `sn`, `rn`, `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
+                         `ms0`,
+                         `initial_ffi_state (frame_ffi_oracle n rn sn) <| inputs := chunks_n n inp; outputs := []; write_limit := NONE |>`,
+                         `mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_end (noerr_ffi_P n cb_end bm_end tail_bs)`,
+                         `(mk_real_inst_if_slot shim_ws cb_begin cb_end bm_end pan_inst_det_Q)`, `evs`] mp_tac pan_compile_exact_slot
+         \\ impl_tac >- fs [pan_compiled_slot_ok_def, mk_real_ffi_inst_if_slot_ok]
+         \\ simp [LET_THM] \\ strip_tac
+         \\ qspecl_then [`ck`, `n`, `rn`, `sn`, `shim_ws`, `cb_begin`, `cb_end`, `bm_end`,
+                         `bits_of ms0`, `tail_bs`,
+                         `initial_ffi_state (frame_ffi_oracle n rn sn) <| inputs := chunks_n n inp; outputs := []; write_limit := NONE |>`,
+                         `FUNPOW arm8$Next 43 ms0`, `inp`, `[]`, `ms_end`, `st_end`]
+              mp_tac frame_liveness_eval_rtc
+         \\ simp [LET_THM]
+         \\ impl_tac >- (
+              rpt conj_tac
+              \\ TRY (first_assum ACCEPT_TAC)
+              \\ simp [ffiTheory.initial_ffi_state_def, chunks_n_every_len])
+         \\ strip_tac
+         \\ `RTC (whole_step svc_read_noerr_rel svc_write_noerr_rel)
+               (inp, [], ms0) (inp_f, out_f, ms_f)` by (
+              irule relationTheory.RTC_RTC
+              \\ qexists_tac `(inp, [], FUNPOW arm8$Next 43 ms0)`
+              \\ conj_tac
+              >- (irule det_run_imp_rtc \\ qexists_tac `43` \\ first_assum ACCEPT_TAC)
+              \\ first_assum ACCEPT_TAC)
+         \\ qspecl_then [`inp`, `inp_f`, `out_f`, `ms_f`] mp_tac h_exact
+         \\ impl_tac >- (conj_tac >- first_assum ACCEPT_TAC \\ first_assum ACCEPT_TAC)
+         \\ disch_then (fn heq =>
+              qexists_tac `inp_f` \\ qexists_tac `ms_f`
+              \\ REWRITE_TAC [GSYM heq]
+              \\ conj_tac >- first_assum ACCEPT_TAC
+              \\ first_assum ACCEPT_TAC))
+       >- (
+         rpt gen_tac \\ strip_tac
+         \\ qpat_x_assum `RTC _ _ _` (strip_assume_tac o REWRITE_RULE [arithmeticTheory.RTC_eq_NRC])
+         \\ drule_all det_run_peel_nrc \\ strip_tac
+         \\ qspecl_then [`n' - 43`, `n`, `rn`, `sn`, `shim_ws`, `dec`, `enc`, `stepf`, `init`,
+                         `pan_code`, `code`, `data`, `info`, `smax`, `oracle`, `mc0`,
+                         `T`, `ms0`, `inp`, `0`, `0`, `inp`, `[]`,
+                         `FUNPOW arm8$Next 43 ms0`, `inp_f`, `out_f`, `ms_f`, `exit_code`,
+                         `[]`, `[]`, `0`] mp_tac frame_pre_err_nrc_safety
+         \\ simp [LET_THM]
+         \\ impl_tac
+         >- (
+           simp [] \\ rpt gen_tac \\ strip_tac
+           \\ qexists_tac `initial_ffi_state (frame_ffi_oracle n rn sn) <| inputs := extra_in; outputs := []; write_limit := wlim_rem |>`
+           \\ simp [ffiTheory.initial_ffi_state_def, sent_frames_of_def]
+           \\ `OPTION_MAP (λd. d) wlim_rem = wlim_rem` by (Cases_on `wlim_rem` \\ simp [])
+           \\ `(λk. P k) = P` by simp [FUN_EQ_THM]
+           \\ simp [])
+         \\ simp [])
+       \\ ACCEPT_TAC h_exact))
   \\ irule pan_slot_nonvacuous
   \\ fs [shim_common_words_ok_def]
 QED
@@ -1931,15 +2121,16 @@ Theorem pan_frame16_kernel_compose:
                 rmc.target = arm8_target_real (bits_of ms0) ∧
                 ¬machine_sem rmc (frame16_ffi io) ms1 Fail) ∧
          (∀inp:word8 list.
-            ∃inp_f out_f ms_f exit_code.
+            ∃inp_f out_f ms_f.
               RTC (whole_step svc_read_noerr_rel svc_write_noerr_rel)
                 (inp, [], ms0) (inp_f, out_f, ms_f) ∧
-              svc_exit_group_rel exit_code ms_f) ∧
+              svc_exit_group_rel 0w ms_f ∧
+              out_f = FLAT (SND (frame16_run stepf init (chunks16 inp)))) ∧
          (∀(inp:word8 list) inp_f out_f ms_f exit_code.
             RTC (whole_step svc_read_rel svc_write_rel)
               (inp, [], ms0) (inp_f, out_f, ms_f) ∧
             svc_exit_group_rel exit_code ms_f ⇒
-              (exit_code = 0w ∨ exit_code = 1w ∨ exit_code = 2w) ∧
+              (exit_code = 0w ∨ exit_code = 1w) ∧
               list$isPREFIX out_f
                 (FLAT (SND (frame16_run stepf init (chunks16 inp))))) ∧
          (∀(inp:word8 list) inp_f out_f ms_f exit_code.
@@ -1997,15 +2188,16 @@ Theorem pan_frame64_kernel_compose:
                 rmc.target = arm8_target_real (bits_of ms0) ∧
                 ¬machine_sem rmc (frame64_ffi io) ms1 Fail) ∧
          (∀inp:word8 list.
-            ∃inp_f out_f ms_f exit_code.
+            ∃inp_f out_f ms_f.
               RTC (whole_step svc_read_noerr_rel svc_write_noerr_rel)
                 (inp, [], ms0) (inp_f, out_f, ms_f) ∧
-              svc_exit_group_rel exit_code ms_f) ∧
+              svc_exit_group_rel 0w ms_f ∧
+              out_f = FLAT (SND (frame64_run stepf init (chunks64 inp)))) ∧
          (∀(inp:word8 list) inp_f out_f ms_f exit_code.
             RTC (whole_step svc_read_rel svc_write_rel)
               (inp, [], ms0) (inp_f, out_f, ms_f) ∧
             svc_exit_group_rel exit_code ms_f ⇒
-              (exit_code = 0w ∨ exit_code = 1w ∨ exit_code = 2w) ∧
+              (exit_code = 0w ∨ exit_code = 1w) ∧
               list$isPREFIX out_f
                 (FLAT (SND (frame64_run stepf init (chunks64 inp))))) ∧
          (∀(inp:word8 list) inp_f out_f ms_f exit_code.

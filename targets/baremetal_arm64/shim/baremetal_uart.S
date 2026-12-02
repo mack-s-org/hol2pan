@@ -7,7 +7,7 @@
  *   UARTFR (0x09000018): Flag Register (bit 4 = RXFE, bit 5 = TXFF)
  *   UARTCR (0x09000030): Control Register (0x0301 = UARTEN | TXE | RXE)
  *
- * Exact 64-word (256-byte) bare-metal shim layout at 0x40020000 .. 0x40020100.
+ * Exact 85-word (340-byte) bare-metal shim layout at 0x40020000 .. 0x40020154.
  */
 
 .section .text.shim, "ax", @progbits
@@ -100,7 +100,7 @@ ffisend64:
 .size ffisend64, . - ffisend64
 
 /*
- * cml_exit / cml_install: Bare-metal deterministic halt spin (ZERO SVC #0).
+ * cml_exit: Bare-metal deterministic halt spin (ZERO SVC #0).
  */
 .globl cml_exit
 .type cml_exit, @function

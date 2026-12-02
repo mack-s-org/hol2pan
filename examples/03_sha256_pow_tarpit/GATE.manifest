@@ -16,3 +16,5 @@ contract_theory = panShimSpec
 compile_theory = pan_powTarpitCompile
 code_prefix = pow_tarpit_
 shim_theory = panShimProof
+theorem_catalog = docs/THEOREM_CATALOG.md
+theorem_catalog_roots = pan_clamp16Kernel,pan_actuatorKernel,pan_guardrailKernel,pan_powTarpitKernel,pan_actuatorBaremetalKernel

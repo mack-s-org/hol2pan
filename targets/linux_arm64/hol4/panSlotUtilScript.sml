@@ -1,7 +1,7 @@
 (*
   hol2pan Linux ARM64 Runtime: Parameterized 16 KB Zero-GC Slot Utilities, pan_installed Proof & Non-Vacuity.
 
-  Generic over ANY kernel (code <= 16,384 B, bitmaps <= 8,189 u64 words, 80-word shim).
+  Generic over ANY kernel (code <= 16,384 B, bitmaps <= 8,189 u64 words, 110-word shim).
   Proves pan_to_targetProof$pan_installed, static BaseAddr buffer membership, and constructive non-vacuity.
 *)
 Theory panSlotUtil
@@ -736,7 +736,7 @@ QED
 
 Theorem pan_slot_nonvacuous:
   ∀shim_ws (code:word8 list) (data:num list).
-    LENGTH shim_ws = 80 ∧
+    LENGTH shim_ws = 110 ∧
     0 < LENGTH code ∧ LENGTH code ≤ PAN_MAX_CODE_BYTES ∧
     LENGTH data ≤ PAN_MAX_BITMAP_WORDS ⇒
     ∃ms0:arm8_state.

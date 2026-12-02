@@ -123,7 +123,7 @@ Definition bm_layout_ok_def:
     BM_CAKE_BITMAPS ≤₊ bm_buf_end ∧ bm_buf_end ≤₊ BM_DATA_SLOT_END
 End
 
-(* ---- 2. Parameterized Bare-Metal Veneers & Exact 52-Word Zero-SVC UART Shim ---- *)
+(* ---- 2. Parameterized Bare-Metal Veneers & Exact 85-Word Zero-SVC UART Shim ---- *)
 
 Definition bm_slot_veneers_def:
   bm_slot_veneers (cb_begin:word64) (cb_end:word64) (bm_buf_end:word64) : word32 list = [

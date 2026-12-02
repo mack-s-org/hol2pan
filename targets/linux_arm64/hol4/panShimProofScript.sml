@@ -3,14 +3,15 @@
   Syscall Shim Proof (Frozen, Kernel-Agnostic; Supports Both 16B & 64B Frames).
 
   Proves real L3 ARMv8 instruction semantics (via arm8_stepLib + panArm8Erasure)
-  for ANY compiled CakeML kernel fitting inside the 256 KB RX code slot
-  [0x4000B0..0x410000) with bitmaps inside [0x430018..0x440000) and fixed
-  _start = 0x420000:
+  for ANY compiled CakeML/Pancake kernel fitting inside the 64 KB RX code slot
+  [0x4000B0..0x410000) (code <= 16,384 B) with bitmaps inside [0x430018..0x440000)
+  and fixed _start = 0x420000:
     1. Symbolic ADRP x2 + ADD x2 + STR x2 header proofs (real_step_adrp_x2,
        real_step_add_x2) covering arbitrary (cb_begin, cb_end, bm_buf_end).
     2. 43-step ELF startup proof (_start -> cml_main -> cake_main) for both
        pan_shim16_words and pan_shim64_words.
-    3. Exit (0w/1w) and Install (2w) universal whole-step proofs.
+    3. Exit (0w/1w) universal whole-step proof and overlap-safe guarded cml_install
+       deterministic copy proof (zero svc #0).
     4. Parameterized universal + forward-liveness Linux svc #0 proofs for BOTH:
          - 16-byte frames (ffirecv16_* / ffisend16_*, used by M1 counter)
          - 64-byte frames (ffirecv64_* / ffisend64_*, used by M2+ kernels)
@@ -32,7 +33,7 @@ Libs
 
 Definition shim_common_words_ok_def:
   shim_common_words_ok (shim_ws:word32 list) ⇔
-    LENGTH shim_ws = 80 ∧
+    LENGTH shim_ws = 110 ∧
     TAKE 16 shim_ws = TAKE 16 pan_shim16_words ∧
     DROP 71 shim_ws = DROP 71 pan_shim16_words
 End
@@ -111,7 +112,7 @@ QED
 
 Theorem shim_loaded_slot_cong:
   ∀shim_ws cb_begin cb_end bm_buf_end m1 m2.
-    LENGTH shim_ws = 80 ∧
+    LENGTH shim_ws = 110 ∧
     (∀a. a ∈ pan_shim_code_region ⇒ m1 a = m2 a) ⇒
     (shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end m1 ⇔
      shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end m2)
@@ -136,7 +137,7 @@ QED
 
 Theorem shim_loaded_slot_update[local]:
   ∀shim_ws cb_begin cb_end bm_buf_end m a b.
-    LENGTH shim_ws = 80 ∧ a ∉ pan_shim_code_region ⇒
+    LENGTH shim_ws = 110 ∧ a ∉ pan_shim_code_region ⇒
     (shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end (m⦇a ↦ b⦈) ⇔
      shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end m)
 Proof
@@ -364,6 +365,50 @@ val cmp_carry_17 = mk_cmp_carry 17;
 val cmp_carry_16 = mk_cmp_carry 16;
 val cmp_carry_65 = mk_cmp_carry 65;
 val cmp_carry_64 = mk_cmp_carry 64;
+val cmp_carry_176 = mk_cmp_carry 176;
+val cmp_carry_512 = mk_cmp_carry 512;
+
+Theorem cmp_carry_word[local]:
+  ∀a b:word64.
+    (((if w2n a + w2n (¬b) + 1 < 18446744073709551616
+       then w2n a + w2n (¬b) + 1
+       else (w2n a + w2n (¬b) + 1) MOD 18446744073709551616) ≠
+      w2n a + w2n (¬b) + 1) ⇔ b ≤₊ a)
+Proof
+  rpt gen_tac
+  \\ assume_tac (Q.ISPEC `a:word64` wordsTheory.w2n_lt)
+  \\ assume_tac (Q.ISPEC `b:word64` wordsTheory.w2n_lt)
+  \\ `w2n (¬b) = 18446744073709551615 - w2n b` by (
+       Cases_on `b` \\ fs [wordsTheory.word_1comp_n2w, wordsTheory.w2n_n2w, dimword_64])
+  \\ fs [dimword_64, wordsTheory.WORD_LS]
+  \\ Cases_on `w2n b ≤ w2n a` \\ simp []
+  \\ `w2n a + (18446744073709551615 - w2n b) + 1 = 18446744073709551616 + (w2n a - w2n b)` by decide_tac
+  \\ simp [arithmeticTheory.ADD_MODULUS_LEFT]
+QED
+
+Theorem word_add_1[local]:
+  ∀k. (1w:word64) + n2w k = n2w (k + 1) ∧ (n2w k : word64) + 1w = n2w (k + 1)
+Proof
+  gen_tac \\ simp [wordsTheory.word_add_n2w] \\ AP_TERM_TAC \\ decide_tac
+QED
+
+Theorem word_sub1_n2w[local]:
+  ∀r. 0 < r ⇒
+    (n2w r : word64) + 0xFFFFFFFFFFFFFFFFw = n2w (r - 1) ∧
+    0xFFFFFFFFFFFFFFFFw + (n2w r : word64) = n2w (r - 1)
+Proof
+  rpt strip_tac
+  \\ `r = (r - 1) + 1` by decide_tac
+  \\ pop_assum (fn th => CONV_TAC (LHS_CONV (ONCE_REWRITE_CONV [th])))
+  \\ REWRITE_TAC [GSYM wordsTheory.word_add_n2w]
+  \\ blastLib.BBLAST_TAC
+QED
+
+Theorem w2w_byte_extract[local]:
+  ∀b:word8. (7 >< 0) (w2w b : word64) = b
+Proof
+  blastLib.BBLAST_TAC
+QED
 
 Theorem cmp_zero_gt_cond[local]:
   ∀w:word64.
@@ -554,7 +599,7 @@ Proof
   \\ rpt strip_tac \\ IF_CASES_TAC \\ simp []
 QED
 
-(* ---- 4. Symbolic ADRP x2 & ADD x2 Step Theorems (Any 256 KB Slot Target) ---- *)
+(* ---- 4. Symbolic ADRP x2 & ADD x2 Step Theorems (Any 64 KB Slot Target) ---- *)
 
 local
   fun mk_pat_idx s =
@@ -764,11 +809,10 @@ local
          [shim_loaded_slot_def])
     | _ => failwith ("unknown kind: " ^ kind)
 
-  fun prove_real_step kind idx branch_idx =
+  fun prove_real_step_raw kind idx raw_th =
     let
       val (addr_n, hex, bths, load_hyp, load_rews) = get_word_info kind idx
       val addr_tm = wordsSyntax.mk_wordii (addr_n, 64)
-      val raw_th = List.nth (cached_step hex, branch_idx)
       val erased_th = Thm.INST [``s:arm8_state`` |-> ``erase (s:arm8_state)``] raw_th
       val pc_eq = ``(s:arm8_state).PC = ^addr_tm``
       val inst_bths = map (DISCH_ALL o Thm.INST [``m:word64 -> word8`` |-> ``(s:arm8_state).MEM``]) bths
@@ -781,7 +825,9 @@ local
       val rhs_erased = erased_th |> concl |> rand |> rand
       val goal_rhs_th =
         SIMP_CONV (srw_ss() ++ wordsLib.WORD_ss)
-          [restore_erase_record_upds, erase_fields, ASSUME pc_eq]
+          [restore_erase_record_upds, erase_fields,
+           cmp_carry_word, cmp_carry_176, cmp_carry_512,
+           ASSUME pc_eq]
           ``restore (bits_of (s:arm8_state)) ^rhs_erased``
       val goal_rhs = rhs (concl goal_rhs_th)
       val need_untagged_lr = (hex = "D65F03C0")
@@ -807,11 +853,40 @@ local
               \\ impl_tac
               >- (simp [untagged_def] \\ fs [erase_fields, untagged_def] \\ TRY (EVAL_TAC \\ NO_TAC)))
           \\ disch_then SUBST1_TAC
-          \\ simp [restore_erase_record_upds, erase_fields])
+          \\ simp [restore_erase_record_upds, erase_fields,
+                   cmp_carry_word, cmp_carry_176, cmp_carry_512])
         \\ TRY (drule_all shim_loaded_slot_common_bytes \\ strip_tac)
         \\ gvs ([shim_loaded_slot_def, is_svc0_at_def] @ load_rews)
         \\ EVERY (map (fn th => mp_tac th \\ impl_tac >- simp [] \\ strip_tac) inst_bths)
         \\ gvs [])
+    end
+
+  fun prove_real_step kind idx branch_idx =
+    let
+      val (_, hex, _, _, _) = get_word_info kind idx
+    in
+      prove_real_step_raw kind idx (List.nth (cached_step hex, branch_idx))
+    end
+
+  fun prove_real_branch kind idx want_pc_n =
+    let
+      val (addr_n, hex, _, _, _) = get_word_info kind idx
+      val addr_tm = wordsSyntax.mk_wordii (addr_n, 64)
+      val want_pc_tm = wordsSyntax.mk_wordii (want_pc_n, 64)
+      val ths = cached_step hex
+      fun pick [] = failwith ("no branch for " ^ hex ^ " -> " ^ Int.toString want_pc_n)
+        | pick (th::rest) =
+            let
+              val erased_th = Thm.INST [``s:arm8_state`` |-> ``erase (s:arm8_state)``] th
+              val rhs_er = erased_th |> concl |> rand |> rand
+              val pc_ev = rhs (concl (SIMP_CONV (srw_ss() ++ wordsLib.WORD_ss)
+                            [erase_fields, ASSUME ``(s:arm8_state).PC = ^addr_tm``]
+                            ``(^rhs_er).PC``))
+            in
+              if Term.aconv pc_ev want_pc_tm then th else pick rest
+            end
+    in
+      prove_real_step_raw kind idx (pick ths)
     end
 
   fun prove_svc0_at kind idx =
@@ -864,12 +939,13 @@ local
     end
 in
   val prove_real_step = prove_real_step
+  val prove_real_branch = prove_real_branch
   val prove_svc0_at = prove_svc0_at
   val step_det = step_det
   val v_arr = v_arr
 end;
 
-(* ---- 6. Startup Proof (43 Steps): _start (0x450000) -> cml_main (0x400000) -> cake_main (0x4000B0) ---- *)
+(* ---- 6. Startup Proof (43 Steps): _start (0x420000) -> cml_main (0x400000) -> cake_main (0x4000B0) ---- *)
 
 local
   val start_ths = List.tabulate (16, fn i => prove_real_step "common_start" i 0)
@@ -904,7 +980,7 @@ Theorem start_block1_slot[local]:
       arm8_ok (erase s1) ∧ sp_ok s1 ∧ bits_of s1 = bits_of s ∧ s1.SP_EL0 = s.SP_EL0
 Proof
   rpt strip_tac
-  \\ `LENGTH shim_ws = 80` by fs [shim_common_words_ok_def]
+  \\ `LENGTH shim_ws = 110` by fs [shim_common_words_ok_def]
   \\ qabbrev_tac `s1 = FUNPOW arm8$Next 5 s`
   \\ qabbrev_tac `s_tgt = s with <|MEM := s.MEM⦇0x430007w ↦ (63 >< 56) (0x450000w:word64);
                                                 0x430006w ↦ (55 >< 48) (0x450000w:word64);
@@ -957,7 +1033,7 @@ Theorem start_block2_slot[local]:
       arm8_ok (erase s1) ∧ sp_ok s1 ∧ bits_of s1 = bits_of s ∧ s1.SP_EL0 = s.SP_EL0
 Proof
   rpt strip_tac
-  \\ `LENGTH shim_ws = 80` by fs [shim_common_words_ok_def]
+  \\ `LENGTH shim_ws = 110` by fs [shim_common_words_ok_def]
   \\ qabbrev_tac `s1 = FUNPOW arm8$Next 5 s`
   \\ qabbrev_tac `s_tgt = s with <|MEM := s.MEM⦇0x43000Fw ↦ (63 >< 56) (0x490000w:word64);
                                                 0x43000Ew ↦ (55 >< 48) (0x490000w:word64);
@@ -1010,7 +1086,7 @@ Theorem start_block3_slot[local]:
       arm8_ok (erase s1) ∧ sp_ok s1 ∧ bits_of s1 = bits_of s ∧ s1.SP_EL0 = s.SP_EL0
 Proof
   rpt strip_tac
-  \\ `LENGTH shim_ws = 80` by fs [shim_common_words_ok_def]
+  \\ `LENGTH shim_ws = 110` by fs [shim_common_words_ok_def]
   \\ qabbrev_tac `s1 = FUNPOW arm8$Next 6 s`
   \\ qabbrev_tac `s_tgt = s with <|MEM := s.MEM⦇0x430017w ↦ (63 >< 56) (0x4D0000w:word64);
                                                 0x430016w ↦ (55 >< 48) (0x4D0000w:word64);
@@ -1122,7 +1198,7 @@ QED
 
 Theorem cml_hdr0_slot[local]:
   ∀shim_ws cb_begin cb_end bm_buf_end s.
-    LENGTH shim_ws = 80 ∧
+    LENGTH shim_ws = 110 ∧
     arm8_ok (erase s) ∧ sp_ok s ∧
     shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s.MEM ∧
     s.PC = 0x400014w ∧ s.REG 0w = PAN_CAKE_MAIN ∧ s.REG 1w = PAN_HEAP ⇒
@@ -1181,7 +1257,7 @@ local
       val dst_hi = rhs (concl (EVAL ``^dst_val + 8w``))
       val goal =
         ``∀shim_ws cb_begin cb_end bm_buf_end s.
-            LENGTH shim_ws = 80 ∧ slot_layout_ok cb_begin cb_end bm_buf_end ∧
+            LENGTH shim_ws = 110 ∧ slot_layout_ok cb_begin cb_end bm_buf_end ∧
             arm8_ok (erase s) ∧ sp_ok s ∧
             shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s.MEM ∧
             s.PC = ^pc_in ∧ s.REG 0w = PAN_CAKE_MAIN ∧ s.REG 1w = PAN_HEAP ⇒
@@ -1321,7 +1397,7 @@ Theorem startup_to_cake_main_slot:
       arm8_ok (erase s1) ∧ sp_ok s1 ∧ bits_of s1 = bits_of s ∧ s1.SP_EL0 = s.SP_EL0
 Proof
   rpt strip_tac
-  \\ `LENGTH shim_ws = 80` by fs [shim_common_words_ok_def]
+  \\ `LENGTH shim_ws = 110` by fs [shim_common_words_ok_def]
   \\ `43 = 7 + (3 + (3 + (3 + (3 + (3 + (5 + 16))))))` by decide_tac
   \\ pop_assum SUBST1_TAC
   \\ rewrite_tac [arithmeticTheory.FUNPOW_ADD]
@@ -1403,19 +1479,310 @@ Proof
       \\ simp [])
 QED
 
-(* ---- 7. Exit & Install Veneer + Stub Proofs (Both 16B & 64B Shims) ---- *)
+(* ---- 7. Exit & Overlap-Safe Guarded Install Veneer Proofs (Both 16B & 64B Shims) ---- *)
+
+Definition install_return_ok_slot_def:
+  install_return_ok_slot (shim_ws:word32 list) (cb_begin:word64) (cb_end:word64) (bm_buf_end:word64)
+                         (bytes:word8 list) (s:arm8_state) (s':arm8_state) ⇔
+    arm8_ok (erase s') ∧
+    sp_ok s' ∧
+    bits_of s' = bits_of s ∧
+    s'.SP_EL0 = s.SP_EL0 ∧
+    shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s'.MEM ∧
+    s'.PC = s.REG 30w ∧
+    s'.REG 0w = s.REG 2w ∧
+    (∀a. a ∈ pan_prog_addresses_slot cb_end bm_buf_end ⇒
+         s'.MEM a = asm_write_bytearray (s.REG 2w) bytes s.MEM a) ∧
+    (∀r. MEM r [19;20;21;22;23;24;25;26;27;28] ⇒ s'.REG (n2w r) = s.REG (n2w r))
+End
+
+Definition pan_guard_region_def:
+  pan_guard_region : word64 set =
+    { a | 0x00400000w ≤₊ a ∧ a <₊ 0x004000B0w } ∪
+    { a | 0x00420000w ≤₊ a ∧ a <₊ 0x00420200w }
+End
+
+Theorem pan_guard_region_iff[local]:
+  ∀a:word64. a ∈ pan_guard_region ⇔ (a - 0x00400000w) <₊ 0xB0w ∨ (a - 0x00420000w) <₊ 0x200w
+Proof
+  simp [pan_guard_region_def] \\ blastLib.BBLAST_TAC
+QED
+
+Theorem pan_shim_sub_guard[local]:
+  ∀a:word64. a ∈ pan_shim_code_region ⇒ a ∈ pan_guard_region
+Proof
+  simp [pan_shim_code_region_def, pan_guard_region_def,
+        PAN_VENEERS_BASE_def, PAN_CAKE_MAIN_def, PAN_SHIM_BASE_def, PAN_SHIM_END_def]
+  \\ blastLib.BBLAST_TAC
+QED
+
+Theorem pan_prog_disjoint_guard[local]:
+  ∀cb_begin cb_end bm_buf_end a.
+    slot_layout_ok cb_begin cb_end bm_buf_end ∧ a ∈ pan_prog_addresses_slot cb_end bm_buf_end ⇒
+    a ∉ pan_guard_region
+Proof
+  rpt strip_tac
+  \\ fs [slot_layout_ok_def, pan_prog_addresses_slot_def, pan_code_region_slot_def,
+         pan_bitmaps_region_slot_def, pan_heap_stack_region_def, pan_guard_region_def,
+         PAN_CAKE_MAIN_def, PAN_SLOT_END_def, PAN_CAKE_BITMAPS_def, PAN_DATA_SLOT_END_def,
+         PAN_HEAP_def, PAN_STACKEND_def, wordsTheory.WORD_LS, wordsTheory.WORD_LO]
+  \\ decide_tac
+QED
+
+Theorem pan_read_bytearray_len_lt[local]:
+  ∀cb_begin cb_end bm_buf_end src len m bs.
+    slot_layout_ok cb_begin cb_end bm_buf_end ∧
+    read_bytearray src len (λa. if a ∈ pan_prog_addresses_slot cb_end bm_buf_end then SOME (m a) else NONE) = SOME bs ⇒
+    len < 0x100000
+Proof
+  rpt strip_tac
+  \\ imp_res_tac read_bytearray_mem_eq
+  \\ CCONTR_TAC
+  \\ `¬(len < 0x100000)` by fs []
+  \\ `0 < len` by decide_tac
+  \\ qpat_assum `∀i. i < len ⇒ src + n2w i ∈ pan_prog_addresses_slot cb_end bm_buf_end`
+       (qspec_then `0` (mp_tac o REWRITE_RULE [wordsTheory.WORD_ADD_0]))
+  \\ impl_tac >- simp [] \\ disch_tac
+  \\ `0x004000B0w ≤₊ src ∧ src <₊ 0x004D0000w` by (
+       fs [slot_layout_ok_def, pan_prog_addresses_slot_def, pan_code_region_slot_def,
+           pan_bitmaps_region_slot_def, pan_heap_stack_region_def,
+           PAN_CAKE_MAIN_def, PAN_SLOT_END_def, PAN_CAKE_BITMAPS_def, PAN_DATA_SLOT_END_def,
+           PAN_HEAP_def, PAN_STACKEND_def, wordsTheory.WORD_LS, wordsTheory.WORD_LO] \\ decide_tac)
+  \\ `0x004D0000 - w2n src < len` by (fs [wordsTheory.WORD_LS, wordsTheory.WORD_LO] \\ decide_tac)
+  \\ qpat_x_assum `∀i. i < len ⇒ src + n2w i ∈ pan_prog_addresses_slot cb_end bm_buf_end`
+       (qspec_then `0x004D0000 - w2n src` mp_tac)
+  \\ impl_tac >- simp []
+  \\ `src + n2w (0x004D0000 - w2n src) = 0x004D0000w` by (
+       `w2n src + (0x004D0000 - w2n src) = 0x004D0000` by (fs [wordsTheory.WORD_LO] \\ decide_tac)
+       \\ Cases_on `src` \\ fs [wordsTheory.word_add_n2w, wordsTheory.w2n_n2w, dimword_64])
+  \\ pop_assum SUBST1_TAC
+  \\ fs [slot_layout_ok_def, pan_prog_addresses_slot_def, pan_code_region_slot_def,
+         pan_bitmaps_region_slot_def, pan_heap_stack_region_def,
+         PAN_CAKE_MAIN_def, PAN_SLOT_END_def, PAN_CAKE_BITMAPS_def, PAN_DATA_SLOT_END_def,
+         PAN_HEAP_def, PAN_STACKEND_def, wordsTheory.WORD_LS, wordsTheory.WORD_LO]
+  \\ decide_tac
+QED
+
+Theorem pan_word_sub_n2w[local]:
+  ∀a b. b ≤ a ⇒ (n2w a : word64) - n2w b = n2w (a - b)
+Proof
+  rpt strip_tac \\ `a = (a - b) + b` by decide_tac
+  \\ pop_assum (fn th => CONV_TAC (LHS_CONV (LAND_CONV (RAND_CONV (ONCE_REWRITE_CONV [th])))))
+  \\ REWRITE_TAC [GSYM wordsTheory.word_add_n2w, wordsTheory.WORD_ADD_SUB]
+QED
+
+Theorem pan_overlap_fwd_disj[local]:
+  ∀(src:word64) (dst:word64) n k j.
+    n < 0x100000 ∧ ¬((dst - src) <₊ n2w n) ∧ k < j ∧ j < n ⇒
+    dst + n2w k ≠ src + n2w j
+Proof
+  rpt strip_tac
+  \\ `dst - src = (n2w j : word64) - n2w k` by
+       (qabbrev_tac `wk = (n2w k : word64)` \\ qabbrev_tac `wj = (n2w j : word64)`
+        \\ blastLib.FULL_BBLAST_TAC)
+  \\ `dst - src = n2w (j - k)` by simp [pan_word_sub_n2w]
+  \\ `(n2w (j - k) : word64) <₊ n2w n` by simp [wordsTheory.WORD_LO, dimword_64]
+  \\ metis_tac []
+QED
+
+Theorem pan_overlap_bwd_disj[local]:
+  ∀(src:word64) (dst:word64) n k j.
+    n < 0x100000 ∧ (dst - src) <₊ n2w n ∧ j < k ∧ k < n ⇒
+    dst + n2w k ≠ src + n2w j
+Proof
+  rpt strip_tac
+  \\ `dst - src = -((n2w k : word64) - n2w j)` by
+       (qabbrev_tac `wk = (n2w k : word64)` \\ qabbrev_tac `wj = (n2w j : word64)`
+        \\ blastLib.FULL_BBLAST_TAC)
+  \\ `(n2w k : word64) - n2w j = n2w (k - j)` by (irule pan_word_sub_n2w \\ decide_tac)
+  \\ `dst - src = -n2w (k - j)` by metis_tac []
+  \\ `w2n (-n2w (k - j) : word64) = 18446744073709551616 - (k - j)` by (
+       `0 < k - j ∧ k - j < 18446744073709551616` by decide_tac
+       \\ simp [wordsTheory.word_2comp_n2w, wordsTheory.w2n_n2w, dimword_64])
+  \\ `(-n2w (k - j) : word64) <₊ n2w n` by metis_tac []
+  \\ qpat_x_assum `(-n2w (k - j) : word64) <₊ n2w n` mp_tac
+  \\ simp [wordsTheory.WORD_LO, dimword_64]
+QED
 
 local
-  val veneer_exit_th    = prove_real_step "veneer" 40 0
-  val veneer_install_th = prove_real_step "veneer" 36 0
-  val exit_cbz_nz_th    = prove_real_step "common_end" 71 0
-  val exit_cbz_z_th     = prove_real_step "common_end" 71 1
-  val exit_mov1_th      = prove_real_step "common_end" 72 0
-  val exit_mov8_th      = prove_real_step "common_end" 73 0
-  val exit_svc_th       = prove_svc0_at   "common_end" 74
-  val inst_mov2_th      = prove_real_step "common_end" 76 0
-  val inst_mov8_th      = prove_real_step "common_end" 77 0
-  val inst_svc_th       = prove_svc0_at   "common_end" 78
+  val veneer_exit_th    = prove_real_step   "veneer"     40 0
+  val veneer_install_th = prove_real_step   "veneer"     36 0
+  val exit_cbz_nz_th    = prove_real_step   "common_end" 71 0
+  val exit_cbz_z_th     = prove_real_step   "common_end" 71 1
+  val exit_mov1_th      = prove_real_step   "common_end" 72 0
+  val exit_mov8_th      = prove_real_step   "common_end" 73 0
+  val exit_svc_th       = prove_svc0_at     "common_end" 74
+
+  val inst_cbz_tk_th    = prove_real_branch "common_end" 76 0x4201B0
+  val inst_cbz_nt_th    = prove_real_branch "common_end" 76 0x420134
+  val inst_mov12_th     = prove_real_step   "common_end" 77 0
+  val inst_mov13_th     = prove_real_step   "common_end" 78 0
+  val inst_sub9_th      = prove_real_step   "common_end" 79 0
+  val inst_cmp91_th     = prove_real_step   "common_end" 80 0
+  val inst_blo_bwd_th   = prove_real_branch "common_end" 81 0x420180
+  val inst_blo_fwd_th   = prove_real_branch "common_end" 81 0x420148
+  val inst_fwd_mov9_th  = prove_real_step   "common_end" 82 0
+  val inst_fwd_ldrb_th  = prove_real_step   "common_end" 83 0
+  val inst_fwd_add11_th = prove_real_step   "common_end" 84 0
+  val inst_fwd_sub1_th  = prove_real_step   "common_end" 85 0
+  val inst_fwd_cmp1_th  = prove_real_step   "common_end" 86 0
+  val inst_fwd_blo1_tk  = prove_real_branch "common_end" 87 0x420170
+  val inst_fwd_blo1_nt  = prove_real_branch "common_end" 87 0x420160
+  val inst_fwd_sub2_th  = prove_real_step   "common_end" 88 0
+  val inst_fwd_cmp2_th  = prove_real_step   "common_end" 89 0
+  val inst_fwd_blo2_tk  = prove_real_branch "common_end" 90 0x420170
+  val inst_fwd_blo2_nt  = prove_real_branch "common_end" 90 0x42016C
+  val inst_fwd_strb_th  = prove_real_step   "common_end" 91 0
+  val inst_fwd_add9_th  = prove_real_step   "common_end" 92 0
+  val inst_fwd_cmp9_th  = prove_real_step   "common_end" 93 0
+  val inst_fwd_blo3_tk  = prove_real_branch "common_end" 94 0x42014C
+  val inst_fwd_blo3_nt  = prove_real_branch "common_end" 94 0x42017C
+  val inst_fwd_bdone_th = prove_real_step   "common_end" 95 0
+  val inst_bwd_mov9_th  = prove_real_step   "common_end" 96 0
+  val inst_bwd_sub9_th  = prove_real_step   "common_end" 97 0
+  val inst_bwd_ldrb_th  = prove_real_step   "common_end" 98 0
+  val inst_bwd_add11_th = prove_real_step   "common_end" 99 0
+  val inst_bwd_sub1_th  = prove_real_step   "common_end" 100 0
+  val inst_bwd_cmp1_th  = prove_real_step   "common_end" 101 0
+  val inst_bwd_blo1_tk  = prove_real_branch "common_end" 102 0x4201AC
+  val inst_bwd_blo1_nt  = prove_real_branch "common_end" 102 0x42019C
+  val inst_bwd_sub2_th  = prove_real_step   "common_end" 103 0
+  val inst_bwd_cmp2_th  = prove_real_step   "common_end" 104 0
+  val inst_bwd_blo2_tk  = prove_real_branch "common_end" 105 0x4201AC
+  val inst_bwd_blo2_nt  = prove_real_branch "common_end" 105 0x4201A8
+  val inst_bwd_strb_th  = prove_real_step   "common_end" 106 0
+  val inst_bwd_cbnz_tk  = prove_real_branch "common_end" 107 0x420184
+  val inst_bwd_cbnz_nt  = prove_real_branch "common_end" 107 0x4201B0
+  val inst_done_mov0_th = prove_real_step   "common_end" 108 0
+  val inst_done_ret_th  = prove_real_step   "common_end" 109 0
+
+  val arm8_ok_same_sys = prove (
+    ``∀s s'.
+        arm8_ok (erase s) ∧
+        s'.exception = s.exception ∧ s'.PSTATE.EL = s.PSTATE.EL ∧
+        s'.SCTLR_EL1 = s.SCTLR_EL1 ∧ s'.TCR_EL1 = s.TCR_EL1 ∧
+        aligned 2 s'.PC ∧ untagged s'.PC ⇒
+        arm8_ok (erase s')``,
+    simp [arm8_ok_erase] \\ metis_tac [])
+
+  val sp_ok_same_sys = prove (
+    ``∀s s'.
+        sp_ok s ∧
+        s'.PSTATE.EL = s.PSTATE.EL ∧ s'.SCTLR_EL1 = s.SCTLR_EL1 ∧ s'.SP_EL0 = s.SP_EL0 ⇒
+        sp_ok s'``,
+    simp [sp_ok_def] \\ metis_tac [])
+
+  fun base_state t =
+    if is_comb t then
+      let val (f, a) = dest_comb t in
+        if (String.isSuffix "_fupd" (fst (dest_const (fst (strip_comb f)))) handle HOL_ERR _ => false)
+        then base_state a else t
+      end
+    else t
+
+  fun inst_fast_eval (g as (_, w)) =
+    if null (free_vars w) andalso
+       not (can (find_term (fn t => is_const t andalso fst (dest_const t) = "shim_loaded_slot")) w)
+    then (EVAL_TAC \\ NO_TAC) g else NO_TAC g
+
+  fun inst_fast_arith (g as (_, w)) =
+    if can (find_term (fn t => is_const t andalso fst (dest_const t) = "shim_loaded_slot")) w
+    then NO_TAC g
+    else (markerLib.UNABBREV_ALL_TAC
+          \\ RULE_ASSUM_TAC (CONV_RULE (QCONV (DEPTH_CONV wordsLib.WORD_ARITH_CONV)))
+          \\ CONV_TAC (QCONV (DEPTH_CONV wordsLib.WORD_ARITH_CONV))
+          \\ TRY (first_assum ACCEPT_TAC)
+          \\ ASM_SIMP_TAC arith_ss [wordsTheory.n2w_w2n, word_add_1, word_sub1_n2w, dimword_64]
+          \\ NO_TAC) g
+
+  fun step_inst_det th (g as (asl, w)) =
+    let
+      val (_, args) = strip_comb w
+      val s_tm = el 2 args
+      val base_s = base_state s_tm
+      val th_s = Thm.INST [``s:arm8_state`` |-> s_tm] th
+    in
+      (CONV_TAC (RATOR_CONV (RATOR_CONV (RAND_CONV numLib.num_CONV)))
+       \\ ONCE_REWRITE_TAC [det_run_def]
+       \\ mp_tac th_s
+       \\ impl_tac
+       >- (rpt conj_tac
+           \\ TRY (first_assum ACCEPT_TAC)
+           \\ TRY (MATCH_MP_TAC (Thm.SPEC base_s arm8_ok_same_sys) \\ simp [] \\ TRY (EVAL_TAC \\ NO_TAC))
+           \\ TRY (MATCH_MP_TAC (Thm.SPEC base_s sp_ok_same_sys) \\ simp [] \\ TRY (EVAL_TAC \\ NO_TAC))
+           \\ simp [combinTheory.APPLY_UPDATE_THM,
+                    shim_loaded_slot_update, pan_shim_code_region_def,
+                    PAN_VENEERS_BASE_def, PAN_CAKE_MAIN_def,
+                    PAN_SHIM_BASE_def, PAN_SHIM_END_def,
+                    wordsTheory.word_lo_n2w, wordsTheory.word_ls_n2w, dimword_64,
+                    word_add_1, word_sub1_n2w,
+                    cmp_carry_176, cmp_carry_512, cmp_carry_word,
+                    extend_uxtx_0, w2w_byte_extract, w2w_w2w_word8_word64]
+           \\ TRY inst_fast_eval
+           \\ TRY inst_fast_arith)
+       \\ disch_then (fn th' =>
+            Tactic.EXISTS_TAC (th' |> concl |> dest_conj |> fst |> rand |> rand)
+            \\ conj_tac >- ACCEPT_TAC (CONJUNCT2 th')
+            \\ conj_tac >- ACCEPT_TAC (CONJUNCT1 th'))
+       \\ SIMP_TAC (srw_ss() ++ wordsLib.WORD_ss)
+            [combinTheory.APPLY_UPDATE_THM, combinTheory.UPDATE_EQ,
+             extend_uxtx_0, w2w_byte_extract, w2w_w2w_word8_word64,
+             cmp_carry_176, cmp_carry_512, cmp_carry_word]) g
+    end
+
+  fun run_inst_det_exists ths (g as (asl, w)) ctx =
+    let
+      val (_, body) = dest_exists w
+      val (c1, _) = dest_conj body
+      val (_, args) = strip_comb c1
+      val k_tm = el 1 args
+      val s0_tm = el 2 args
+      val dummy_v = mk_var ("__inst_fin_tmp", ``:arm8_state``)
+      val probe_g = (asl, ``det_run ^k_tm ^s0_tm ^dummy_v``)
+      val (sgs, vfn) = EVERY (map step_inst_det ths) probe_g ctx
+      val (fin_s, leaf_w) =
+            case sgs of
+              [(_, w')] => (el 2 (snd (strip_comb w')), w')
+            | _ => failwith ("run_inst_det_exists: " ^ Int.toString (length sgs) ^
+                             " subgoals; first=" ^
+                             (if null sgs then "NONE" else term_to_string (snd (hd sgs))))
+      val raw_th = vfn [ASSUME leaf_w]
+      val inst_th = Thm.INST [dummy_v |-> fin_s] raw_th
+      val base_th = EQT_ELIM (REWRITE_CONV [det_run_def] ``det_run 0 ^fin_s ^fin_s``)
+      val run_th = PROVE_HYP base_th inst_th
+    in
+      (Tactic.EXISTS_TAC fin_s
+       \\ conj_tac
+       >- ACCEPT_TAC run_th) g ctx
+    end
+
+  fun run_inst_det_after s_mid ths (g as (asl, w)) ctx =
+    let
+      val (_, body) = dest_exists w
+      val (c1, _) = dest_conj body
+      val (_, args) = strip_comb c1
+      val n_tm = rand (el 1 args)
+      val dummy_v = mk_var ("__inst_fin_tmp", ``:arm8_state``)
+      val probe_g = (asl, ``det_run ^n_tm ^s_mid ^dummy_v``)
+      val (sgs, vfn) = EVERY (map step_inst_det ths) probe_g ctx
+      val (fin_s, leaf_w) =
+            case sgs of
+              [(_, w')] => (el 2 (snd (strip_comb w')), w')
+            | _ => failwith ("run_inst_det_after: " ^ Int.toString (length sgs) ^
+                             " subgoals; first=" ^
+                             (if null sgs then "NONE" else term_to_string (snd (hd sgs))))
+      val raw_th = vfn [ASSUME leaf_w]
+      val inst_th = Thm.INST [dummy_v |-> fin_s] raw_th
+      val base_th = EQT_ELIM (REWRITE_CONV [det_run_def] ``det_run 0 ^fin_s ^fin_s``)
+      val run_th = PROVE_HYP base_th inst_th
+    in
+      (Tactic.EXISTS_TAC fin_s
+       \\ conj_tac
+       >- (irule det_run_add
+           \\ Tactic.EXISTS_TAC s_mid
+           \\ conj_tac >- simp []
+           \\ ACCEPT_TAC run_th)) g ctx
+    end
 in
 
 Theorem cake_exit_to_svc_exit_group_slot:
@@ -1476,47 +1843,602 @@ Proof
   \\ rveq \\ fs [svc_exit_group_rel_def]
 QED
 
-Theorem cake_install_to_svc_exit_group_slot:
-  ∀shim_ws cb_begin cb_end bm_buf_end s.
+Theorem pan_install_fwd_step[local]:
+  ∀shim_ws cb_begin cb_end bm_buf_end s src dst n i bs.
     shim_common_words_ok shim_ws ∧
+    slot_layout_ok cb_begin cb_end bm_buf_end ∧
     arm8_ok (erase s) ∧ sp_ok s ∧
     shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s.MEM ∧
-    s.PC = PAN_INSTALL_VENEER ⇒
-    let s1 = FUNPOW arm8$Next 3 s in
-      det_run 3 s s1 ∧
-      s1.PC = 0x420138w ∧
-      svc_exit_group_rel 2w s1 ∧
-      s1.MEM = s.MEM ∧ bits_of s1 = bits_of s ∧ s1.SP_EL0 = s.SP_EL0
+    s.PC = 0x42014Cw ∧
+    s.REG 0w = src ∧ s.REG 1w = n2w n ∧ s.REG 2w = dst ∧
+    s.REG 9w = n2w i ∧ s.REG 12w = 0x00400000w ∧ s.REG 13w = 0x00420000w ∧
+    n < 0x100000 ∧ i < n ∧ LENGTH bs = n ∧
+    s.MEM (src + n2w i) = EL i bs ⇒
+    ∃k s'.
+      det_run k s s' ∧
+      s'.PC = (if i + 1 < n then 0x42014Cw else 0x4201B0w) ∧
+      s'.MEM = (if (dst + n2w i) ∈ pan_guard_region then s.MEM else (dst + n2w i =+ EL i bs) s.MEM) ∧
+      s'.REG 0w = src ∧ s'.REG 1w = n2w n ∧ s'.REG 2w = dst ∧
+      s'.REG 9w = n2w (i + 1) ∧ s'.REG 12w = 0x00400000w ∧ s'.REG 13w = 0x00420000w ∧
+      s'.REG 30w = s.REG 30w ∧
+      (∀r. MEM r [19;20;21;22;23;24;25;26;27;28] ⇒ s'.REG (n2w r) = s.REG (n2w r)) ∧
+      shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s'.MEM ∧
+      arm8_ok (erase s') ∧ sp_ok s' ∧ bits_of s' = bits_of s ∧ s'.SP_EL0 = s.SP_EL0
 Proof
   rpt strip_tac
-  \\ `s.PC = 0x400090w` by fs [PAN_INSTALL_VENEER_def]
-  \\ qabbrev_tac `s_tgt = s with <|PC := 0x420138w; REG := s.REG⦇0w ↦ 2w; 8w ↦ 94w⦈; branch_hint := NONE|>`
-  \\ `det_run 3 s s_tgt` by
-     (step_det veneer_install_th \\ step_det inst_mov2_th \\ step_det inst_mov8_th
-      \\ simp [det_run_def, Abbr `s_tgt`, arm8Theory.arm8_state_component_equality,
-               combinTheory.APPLY_UPDATE_THM, FUN_EQ_THM] \\ rw [] \\ fs [])
-  \\ `FUNPOW arm8$Next 3 s = s_tgt` by (drule det_run_funpow \\ simp [])
-  \\ simp [] \\ simp [Abbr `s_tgt`, svc_exit_group_rel_def, combinTheory.APPLY_UPDATE_THM, bits_of_def]
-  \\ `is_svc0_at (s with <|PC := 0x420138w; REG := s.REG⦇0w ↦ 2w; 8w ↦ 94w⦈; branch_hint := NONE|>)` by
-       (irule inst_svc_th \\ simp [] \\ metis_tac [])
-  \\ fs [is_svc0_at_def]
+  \\ `LENGTH shim_ws = 110` by fs [shim_common_words_ok_def]
+  \\ `s.MEM (n2w i + src) = EL i bs` by (ONCE_REWRITE_TAC [wordsTheory.WORD_ADD_COMM] \\ simp [])
+  \\ qabbrev_tac `ad = dst + n2w i`
+  \\ qabbrev_tac `m1 = if ad ∈ pan_guard_region then s.MEM else (ad =+ EL i bs) s.MEM`
+  \\ `shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end m1` by (
+       simp [Abbr `m1`] \\ IF_CASES_TAC \\ simp []
+       \\ `ad ∉ pan_shim_code_region` by (strip_tac \\ drule pan_shim_sub_guard \\ simp [])
+       \\ simp [shim_loaded_slot_update])
+  \\ `∃k1 s_next.
+        det_run k1 s s_next ∧
+        s_next.PC = 0x420170w ∧ s_next.MEM = m1 ∧
+        s_next.REG 0w = src ∧ s_next.REG 1w = n2w n ∧ s_next.REG 2w = dst ∧
+        s_next.REG 9w = n2w i ∧ s_next.REG 12w = 0x00400000w ∧ s_next.REG 13w = 0x00420000w ∧
+        s_next.REG 30w = s.REG 30w ∧
+        (∀r. MEM r [19;20;21;22;23;24;25;26;27;28] ⇒ s_next.REG (n2w r) = s.REG (n2w r)) ∧
+        arm8_ok (erase s_next) ∧ sp_ok s_next ∧ bits_of s_next = bits_of s ∧ s_next.SP_EL0 = s.SP_EL0` by (
+       Cases_on `(ad - 0x00400000w) <₊ 0xB0w`
+       \\ pop_assum (fn th => assume_tac th \\ assume_tac (SIMP_RULE (srw_ss()) [wordsTheory.WORD_LO] th))
+         >- (
+           `ad ∈ pan_guard_region` by simp [pan_guard_region_iff]
+           \\ `m1 = s.MEM` by simp [Abbr `m1`]
+           \\ qexists_tac `5`
+           \\ run_inst_det_exists [inst_fwd_ldrb_th, inst_fwd_add11_th,
+                                   inst_fwd_sub1_th, inst_fwd_cmp1_th, inst_fwd_blo1_tk]
+           \\ simp [combinTheory.APPLY_UPDATE_THM, bits_of_def]
+           \\ rpt conj_tac
+           \\ TRY (MATCH_MP_TAC (Q.SPEC `s` arm8_ok_same_sys) \\ simp [] \\ EVAL_TAC)
+           \\ TRY (MATCH_MP_TAC (Q.SPEC `s` sp_ok_same_sys) \\ simp [])
+           \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM]))
+         \\ Cases_on `(ad - 0x00420000w) <₊ 0x200w`
+         \\ pop_assum (fn th => assume_tac th \\ assume_tac (SIMP_RULE (srw_ss()) [wordsTheory.WORD_LO] th))
+         >- (
+           `ad ∈ pan_guard_region` by simp [pan_guard_region_iff]
+           \\ `m1 = s.MEM` by simp [Abbr `m1`]
+           \\ qexists_tac `8`
+           \\ run_inst_det_exists [inst_fwd_ldrb_th, inst_fwd_add11_th,
+                                   inst_fwd_sub1_th, inst_fwd_cmp1_th, inst_fwd_blo1_nt,
+                                   inst_fwd_sub2_th, inst_fwd_cmp2_th, inst_fwd_blo2_tk]
+           \\ simp [combinTheory.APPLY_UPDATE_THM, bits_of_def]
+           \\ rpt conj_tac
+           \\ TRY (MATCH_MP_TAC (Q.SPEC `s` arm8_ok_same_sys) \\ simp [] \\ EVAL_TAC)
+           \\ TRY (MATCH_MP_TAC (Q.SPEC `s` sp_ok_same_sys) \\ simp [])
+           \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM]))
+         \\ `ad ∉ pan_guard_region` by simp [pan_guard_region_iff]
+         \\ `m1 = (ad =+ EL i bs) s.MEM` by simp [Abbr `m1`]
+         \\ qexists_tac `9`
+         \\ run_inst_det_exists [inst_fwd_ldrb_th, inst_fwd_add11_th,
+                                 inst_fwd_sub1_th, inst_fwd_cmp1_th, inst_fwd_blo1_nt,
+                                 inst_fwd_sub2_th, inst_fwd_cmp2_th, inst_fwd_blo2_nt,
+                                 inst_fwd_strb_th]
+         \\ simp [combinTheory.APPLY_UPDATE_THM, bits_of_def, Abbr `ad`]
+         \\ rpt conj_tac
+         \\ TRY (MATCH_MP_TAC (Q.SPEC `s` arm8_ok_same_sys) \\ simp [] \\ EVAL_TAC)
+         \\ TRY (MATCH_MP_TAC (Q.SPEC `s` sp_ok_same_sys) \\ simp [])
+         \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM]))
+  \\ `shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s_next.MEM` by simp []
+  \\ `s_next.MEM = (if dst + n2w i ∈ pan_guard_region then s.MEM else (dst + n2w i =+ EL i bs) s.MEM)` by
+       simp [Abbr `m1`, Abbr `ad`]
+  \\ Cases_on `i + 1 < n`
+  >- (
+    `¬((n2w n : word64) ≤₊ n2w (i + 1))` by simp [wordsTheory.WORD_LS, dimword_64]
+    \\ qexists_tac `k1 + 3`
+    \\ run_inst_det_after ``s_next:arm8_state`` [inst_fwd_add9_th, inst_fwd_cmp9_th, inst_fwd_blo3_tk]
+    \\ simp [combinTheory.APPLY_UPDATE_THM, bits_of_def, word_add_1]
+    \\ rpt conj_tac
+    \\ TRY (MATCH_MP_TAC (Q.SPEC `s_next` arm8_ok_same_sys) \\ simp [] \\ EVAL_TAC)
+    \\ TRY (MATCH_MP_TAC (Q.SPEC `s_next` sp_ok_same_sys) \\ simp [])
+    \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM])
+    \\ TRY (fs [bits_of_def]))
+  \\ `i + 1 = n` by decide_tac
+  \\ `(n2w n : word64) ≤₊ n2w (i + 1)` by simp [wordsTheory.WORD_LS, dimword_64]
+  \\ qexists_tac `k1 + 4`
+  \\ run_inst_det_after ``s_next:arm8_state`` [inst_fwd_add9_th, inst_fwd_cmp9_th, inst_fwd_blo3_nt, inst_fwd_bdone_th]
+  \\ simp [combinTheory.APPLY_UPDATE_THM, bits_of_def, word_add_1]
+  \\ rpt conj_tac
+  \\ TRY (MATCH_MP_TAC (Q.SPEC `s_next` arm8_ok_same_sys) \\ simp [] \\ EVAL_TAC)
+  \\ TRY (MATCH_MP_TAC (Q.SPEC `s_next` sp_ok_same_sys) \\ simp [])
+  \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM])
+  \\ TRY (fs [bits_of_def])
 QED
 
-Theorem cake_install_universal_slot:
-  ∀shim_ws cb_begin cb_end bm_buf_end rrel wrel n s inp out inp_f out_f ms_f ec.
+Theorem pan_fwd_mem_step[local]:
+  ∀(P:word64->bool) (G:word64->bool) (s_MEM:word64->word8) s'_MEM (dst:word64) n i (m0:word64->word8) (bs:word8 list) a.
+    n < 0x100000 ∧ i < n ∧ LENGTH bs = n ∧
+    s'_MEM = (if dst + n2w i ∈ G then s_MEM else (dst + n2w i =+ EL i bs) s_MEM) ∧
+    (∀a. a ∈ P ⇒
+         s_MEM a = if ∃k. k < i ∧ a = dst + n2w k then EL (@k. k < i ∧ a = dst + n2w k) bs else m0 a) ∧
+    a ∈ P ∧
+    a ∉ G ⇒
+    s'_MEM a = if ∃j. j < i + 1 ∧ a = dst + n2w j
+               then EL (@j. j < i + 1 ∧ a = dst + n2w j) bs else m0 a
+Proof
+  rpt strip_tac
+  \\ Cases_on `a = dst + n2w i`
+  >- (
+    pop_assum SUBST_ALL_TAC
+    \\ `s'_MEM (dst + n2w i) = EL i bs` by simp [combinTheory.APPLY_UPDATE_THM]
+    \\ pop_assum SUBST1_TAC
+    \\ IF_CASES_TAC
+    >- (SELECT_ELIM_TAC \\ conj_tac >- (qexists_tac `i` \\ simp [])
+        \\ qx_gen_tac `u` \\ strip_tac
+        \\ `u = i` by (
+             `n2w i = (n2w u : word64)` by (qpat_x_assum `dst + _ = dst + _` mp_tac \\ simp [])
+             \\ fs [wordsTheory.n2w_11, dimword_64]
+             \\ `u < 18446744073709551616 ∧ i < 18446744073709551616` by decide_tac \\ fs [])
+        \\ simp [])
+    \\ CCONTR_TAC \\ qpat_x_assum `¬∃j. _` mp_tac \\ simp [] \\ qexists_tac `i` \\ simp [])
+  \\ `s'_MEM a = s_MEM a` by (Cases_on `dst + n2w i ∈ G` \\ simp [combinTheory.APPLY_UPDATE_THM])
+  \\ pop_assum SUBST1_TAC
+  \\ `s_MEM a = if ∃k. k < i ∧ a = dst + n2w k then EL (@k. k < i ∧ a = dst + n2w k) bs else m0 a` by simp []
+  \\ pop_assum SUBST1_TAC
+  \\ `(∃j. j < i + 1 ∧ a = dst + n2w j) ⇔ (∃k. k < i ∧ a = dst + n2w k)` by (
+       eq_tac \\ rpt strip_tac
+       >- (`j < i` by (Cases_on `j = i` \\ fs []) \\ qexists_tac `j` \\ simp [])
+       \\ qexists_tac `k` \\ simp [])
+  \\ Cases_on `∃k. k < i ∧ a = dst + n2w k`
+  \\ simp []
+  \\ SELECT_ELIM_TAC \\ conj_tac >- (first_assum ACCEPT_TAC)
+  \\ qx_gen_tac `u` \\ strip_tac
+  \\ SELECT_ELIM_TAC \\ conj_tac >- (qexists_tac `u` \\ simp [])
+  \\ qx_gen_tac `v` \\ strip_tac
+  \\ `u = v` by (
+       `n2w u = (n2w v : word64)` by (
+         qpat_x_assum `a = dst + n2w u` (fn t1 =>
+           qpat_x_assum `a = dst + n2w v` (fn t2 => mp_tac (TRANS (SYM t1) t2)))
+         \\ simp [])
+       \\ fs [wordsTheory.n2w_11, dimword_64]
+       \\ `u < 18446744073709551616 ∧ v < 18446744073709551616` by decide_tac \\ fs [])
+  \\ simp []
+QED
+
+Theorem pan_bwd_mem_step[local]:
+  ∀(P:word64->bool) (G:word64->bool) (s_MEM:word64->word8) s'_MEM (dst:word64) n r (m0:word64->word8) (bs:word8 list) a.
+    n < 0x100000 ∧ SUC r ≤ n ∧ LENGTH bs = n ∧
+    s'_MEM = (if dst + n2w r ∈ G then s_MEM else (dst + n2w r =+ EL r bs) s_MEM) ∧
+    (∀a. a ∈ P ⇒
+         s_MEM a = if ∃k. SUC r ≤ k ∧ k < n ∧ a = dst + n2w k then EL (@k. SUC r ≤ k ∧ k < n ∧ a = dst + n2w k) bs else m0 a) ∧
+    a ∈ P ∧
+    a ∉ G ⇒
+    s'_MEM a = if ∃j. r ≤ j ∧ j < n ∧ a = dst + n2w j
+               then EL (@j. r ≤ j ∧ j < n ∧ a = dst + n2w j) bs else m0 a
+Proof
+  rpt strip_tac
+  \\ Cases_on `a = dst + n2w r`
+  >- (
+    pop_assum SUBST_ALL_TAC
+    \\ `s'_MEM (dst + n2w r) = EL r bs` by simp [combinTheory.APPLY_UPDATE_THM]
+    \\ pop_assum SUBST1_TAC
+    \\ IF_CASES_TAC
+    >- (SELECT_ELIM_TAC \\ conj_tac >- (qexists_tac `r` \\ simp [])
+        \\ qx_gen_tac `u` \\ strip_tac
+        \\ `u = r` by (
+             `n2w r = (n2w u : word64)` by (qpat_x_assum `dst + _ = dst + _` mp_tac \\ simp [])
+             \\ fs [wordsTheory.n2w_11, dimword_64]
+             \\ `u < 18446744073709551616 ∧ r < 18446744073709551616` by decide_tac \\ fs [])
+        \\ simp [])
+    \\ CCONTR_TAC \\ qpat_x_assum `¬∃j. _` mp_tac \\ simp [] \\ qexists_tac `r` \\ simp [])
+  \\ `s'_MEM a = s_MEM a` by (Cases_on `dst + n2w r ∈ G` \\ simp [combinTheory.APPLY_UPDATE_THM])
+  \\ pop_assum SUBST1_TAC
+  \\ `s_MEM a = if ∃k. SUC r ≤ k ∧ k < n ∧ a = dst + n2w k then EL (@k. SUC r ≤ k ∧ k < n ∧ a = dst + n2w k) bs else m0 a` by simp []
+  \\ pop_assum SUBST1_TAC
+  \\ `(∃j. r ≤ j ∧ j < n ∧ a = dst + n2w j) ⇔ (∃k. SUC r ≤ k ∧ k < n ∧ a = dst + n2w k)` by (
+       eq_tac \\ rpt strip_tac
+       >- (`SUC r ≤ j` by (Cases_on `j = r` \\ fs []) \\ qexists_tac `j` \\ simp [])
+       \\ qexists_tac `k` \\ simp [])
+  \\ Cases_on `∃k. SUC r ≤ k ∧ k < n ∧ a = dst + n2w k`
+  \\ simp []
+  \\ SELECT_ELIM_TAC \\ conj_tac >- (first_assum ACCEPT_TAC)
+  \\ qx_gen_tac `u` \\ strip_tac
+  \\ SELECT_ELIM_TAC \\ conj_tac >- (qexists_tac `u` \\ simp [])
+  \\ qx_gen_tac `v` \\ strip_tac
+  \\ `u = v` by (
+       `n2w u = (n2w v : word64)` by (
+         qpat_x_assum `a = dst + n2w u` (fn t1 =>
+           qpat_x_assum `a = dst + n2w v` (fn t2 => mp_tac (TRANS (SYM t1) t2)))
+         \\ simp [])
+       \\ fs [wordsTheory.n2w_11, dimword_64]
+       \\ `u < 18446744073709551616 ∧ v < 18446744073709551616` by decide_tac \\ fs [])
+  \\ simp []
+QED
+
+Theorem pan_install_fwd_loop[local]:
+  ∀left shim_ws cb_begin cb_end bm_buf_end s src dst n i m0 bs.
     shim_common_words_ok shim_ws ∧
+    slot_layout_ok cb_begin cb_end bm_buf_end ∧
+    arm8_ok (erase s) ∧ sp_ok s ∧
+    shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s.MEM ∧
+    s.PC = 0x42014Cw ∧
+    s.REG 0w = src ∧ s.REG 1w = n2w n ∧ s.REG 2w = dst ∧
+    s.REG 9w = n2w i ∧ s.REG 12w = 0x00400000w ∧ s.REG 13w = 0x00420000w ∧
+    n < 0x100000 ∧ 0 < left ∧ i + left = n ∧ LENGTH bs = n ∧
+    ¬((dst - src) <₊ n2w n) ∧
+    (∀j. i ≤ j ∧ j < n ⇒ s.MEM (src + n2w j) = EL j bs) ∧
+    (∀a. a ∈ pan_prog_addresses_slot cb_end bm_buf_end ⇒
+         s.MEM a = if ∃k. k < i ∧ a = dst + n2w k then EL (@k. k < i ∧ a = dst + n2w k) bs else m0 a) ⇒
+    ∃k s'.
+      det_run k s s' ∧
+      s'.PC = 0x4201B0w ∧
+      s'.REG 2w = dst ∧ s'.REG 30w = s.REG 30w ∧
+      (∀r. MEM r [19;20;21;22;23;24;25;26;27;28] ⇒ s'.REG (n2w r) = s.REG (n2w r)) ∧
+      shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s'.MEM ∧
+      arm8_ok (erase s') ∧ sp_ok s' ∧ bits_of s' = bits_of s ∧ s'.SP_EL0 = s.SP_EL0 ∧
+      (∀a. a ∈ pan_prog_addresses_slot cb_end bm_buf_end ⇒
+           s'.MEM a = asm_write_bytearray dst bs m0 a)
+Proof
+  Induct_on `left` >- simp []
+  \\ rpt strip_tac
+  \\ `i < n` by decide_tac
+  \\ `s.MEM (src + n2w i) = EL i bs` by simp []
+  \\ qspecl_then [`shim_ws`, `cb_begin`, `cb_end`, `bm_buf_end`, `s`, `src`, `dst`, `n`, `i`, `bs`]
+       mp_tac pan_install_fwd_step
+  \\ impl_tac >- simp [] \\ strip_tac
+  \\ `∀a. a ∈ pan_prog_addresses_slot cb_end bm_buf_end ⇒
+        s'.MEM a = if ∃j. j < i + 1 ∧ a = dst + n2w j
+                   then EL (@j. j < i + 1 ∧ a = dst + n2w j) bs else m0 a` by (
+       rpt strip_tac
+       \\ `a ∉ pan_guard_region` by (qspecl_then [`cb_begin`, `cb_end`, `bm_buf_end`, `a`] mp_tac pan_prog_disjoint_guard \\ simp [])
+       \\ qspecl_then [`pan_prog_addresses_slot cb_end bm_buf_end`, `pan_guard_region`, `s.MEM`, `s'.MEM`, `dst`, `n`, `i`, `m0`, `bs`, `a`]
+            mp_tac pan_fwd_mem_step
+       \\ impl_tac >- (rpt conj_tac \\ TRY (first_assum ACCEPT_TAC) \\ simp [])
+       \\ disch_then ACCEPT_TAC)
+  \\ pop_assum (fn hmem =>
+       Cases_on `left = 0`
+       >- (
+         qpat_x_assum `s'.MEM = _` kall_tac
+         \\ `i + 1 = n` by decide_tac \\ fs []
+         \\ qexists_tac `k` \\ qexists_tac `s'`
+         \\ rpt conj_tac \\ TRY (first_assum ACCEPT_TAC) \\ TRY (simp [] \\ NO_TAC)
+         \\ qx_gen_tac `a` \\ disch_tac
+         \\ mp_tac (Q.SPEC `a` hmem) \\ impl_tac >- first_assum ACCEPT_TAC
+         \\ disch_then SUBST1_TAC
+         \\ IF_CASES_TAC
+         >- (SELECT_ELIM_TAC \\ conj_tac >- first_assum ACCEPT_TAC
+             \\ qx_gen_tac `u` \\ strip_tac \\ pop_assum SUBST_ALL_TAC
+             \\ irule (GSYM asm_write_bytearray_read_el) \\ simp [dimword_64])
+         \\ pop_assum (fn th =>
+              irule (GSYM asm_write_bytearray_unchanged_lt)
+              \\ qx_gen_tac `u` \\ rpt strip_tac
+              \\ mp_tac (Q.SPEC `u` (SIMP_RULE bool_ss [NOT_EXISTS_THM] th))
+              \\ simp []))
+       \\ `i + 1 < n` by decide_tac
+       \\ `s'.PC = 0x42014Cw` by simp []
+       \\ `∀j. i + 1 ≤ j ∧ j < n ⇒ s'.MEM (src + n2w j) = EL j bs` by (
+            rpt strip_tac
+            \\ `dst + n2w i ≠ src + n2w j` by (qspecl_then [`src`, `dst`, `n`, `i`, `j`] mp_tac pan_overlap_fwd_disj \\ simp [])
+            \\ Cases_on `dst + n2w i ∈ pan_guard_region` \\ simp [combinTheory.APPLY_UPDATE_THM])
+       \\ qpat_x_assum `s'.MEM = _` kall_tac
+       \\ assume_tac hmem
+       \\ last_x_assum (qspecl_then [`shim_ws`, `cb_begin`, `cb_end`, `bm_buf_end`, `s'`, `src`, `dst`, `n`, `i + 1`, `m0`, `bs`] mp_tac)
+       \\ impl_tac >- (rpt conj_tac \\ TRY (first_assum ACCEPT_TAC) \\ simp [])
+       \\ strip_tac
+       \\ qexists_tac `k + k'` \\ qexists_tac `s''`
+       \\ rpt conj_tac
+       \\ TRY (first_assum ACCEPT_TAC)
+       \\ TRY (irule det_run_add \\ qexists_tac `s'` \\ simp [] \\ NO_TAC)
+       \\ TRY (simp [] \\ NO_TAC)
+       \\ rpt strip_tac \\ simp [])
+QED
+
+Theorem pan_install_bwd_step[local]:
+  ∀shim_ws cb_begin cb_end bm_buf_end s src dst n r bs.
+    shim_common_words_ok shim_ws ∧
+    slot_layout_ok cb_begin cb_end bm_buf_end ∧
+    arm8_ok (erase s) ∧ sp_ok s ∧
+    shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s.MEM ∧
+    s.PC = 0x420184w ∧
+    s.REG 0w = src ∧ s.REG 1w = n2w n ∧ s.REG 2w = dst ∧
+    s.REG 9w = n2w r ∧ s.REG 12w = 0x00400000w ∧ s.REG 13w = 0x00420000w ∧
+    n < 0x100000 ∧ 0 < r ∧ r ≤ n ∧ LENGTH bs = n ∧
+    s.MEM (src + n2w (r - 1)) = EL (r - 1) bs ⇒
+    ∃k s'.
+      det_run k s s' ∧
+      s'.PC = (if 1 < r then 0x420184w else 0x4201B0w) ∧
+      s'.MEM = (if (dst + n2w (r - 1)) ∈ pan_guard_region then s.MEM else (dst + n2w (r - 1) =+ EL (r - 1) bs) s.MEM) ∧
+      s'.REG 0w = src ∧ s'.REG 1w = n2w n ∧ s'.REG 2w = dst ∧
+      s'.REG 9w = n2w (r - 1) ∧ s'.REG 12w = 0x00400000w ∧ s'.REG 13w = 0x00420000w ∧
+      s'.REG 30w = s.REG 30w ∧
+      (∀r'. MEM r' [19;20;21;22;23;24;25;26;27;28] ⇒ s'.REG (n2w r') = s.REG (n2w r')) ∧
+      shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s'.MEM ∧
+      arm8_ok (erase s') ∧ sp_ok s' ∧ bits_of s' = bits_of s ∧ s'.SP_EL0 = s.SP_EL0
+Proof
+  rpt strip_tac
+  \\ `LENGTH shim_ws = 110` by fs [shim_common_words_ok_def]
+  \\ Cases_on `r` >- fs []
+  \\ rename1 `SUC i`
+  \\ fs []
+  \\ `∃s0.
+        det_run 1 s s0 ∧
+        s0.PC = 0x420188w ∧ s0.MEM = s.MEM ∧
+        s0.REG 0w = src ∧ s0.REG 1w = n2w n ∧ s0.REG 2w = dst ∧
+        s0.REG 9w = n2w i ∧ s0.REG 12w = 0x00400000w ∧ s0.REG 13w = 0x00420000w ∧
+        s0.REG 30w = s.REG 30w ∧
+        (∀r'. MEM r' [19;20;21;22;23;24;25;26;27;28] ⇒ s0.REG (n2w r') = s.REG (n2w r')) ∧
+        arm8_ok (erase s0) ∧ sp_ok s0 ∧ bits_of s0 = bits_of s ∧ s0.SP_EL0 = s.SP_EL0` by (
+       run_inst_det_exists [inst_bwd_sub9_th]
+       \\ simp [combinTheory.APPLY_UPDATE_THM, bits_of_def, word_sub1_n2w]
+       \\ rpt conj_tac
+       \\ TRY (MATCH_MP_TAC (Q.SPEC `s` arm8_ok_same_sys) \\ simp [] \\ EVAL_TAC)
+       \\ TRY (MATCH_MP_TAC (Q.SPEC `s` sp_ok_same_sys) \\ simp [])
+       \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM]))
+  \\ `s0.MEM (n2w i + src) = EL i bs` by (ONCE_REWRITE_TAC [wordsTheory.WORD_ADD_COMM] \\ simp [])
+  \\ `shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s0.MEM` by simp []
+  \\ qabbrev_tac `ad = dst + n2w i`
+  \\ qabbrev_tac `m1 = if ad ∈ pan_guard_region then s.MEM else (ad =+ EL i bs) s.MEM`
+  \\ `shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end m1` by (
+       simp [Abbr `m1`] \\ IF_CASES_TAC \\ simp []
+       \\ `ad ∉ pan_shim_code_region` by (strip_tac \\ drule pan_shim_sub_guard \\ simp [])
+       \\ simp [shim_loaded_slot_update])
+  \\ `∃k1 s_next.
+        det_run k1 s s_next ∧
+        s_next.PC = 0x4201ACw ∧ s_next.MEM = m1 ∧
+        s_next.REG 0w = src ∧ s_next.REG 1w = n2w n ∧ s_next.REG 2w = dst ∧
+        s_next.REG 9w = n2w i ∧ s_next.REG 12w = 0x00400000w ∧ s_next.REG 13w = 0x00420000w ∧
+        s_next.REG 30w = s.REG 30w ∧
+        (∀r'. MEM r' [19;20;21;22;23;24;25;26;27;28] ⇒ s_next.REG (n2w r') = s.REG (n2w r')) ∧
+        arm8_ok (erase s_next) ∧ sp_ok s_next ∧ bits_of s_next = bits_of s ∧ s_next.SP_EL0 = s.SP_EL0` by (
+       Cases_on `(ad - 0x00400000w) <₊ 0xB0w`
+       \\ pop_assum (fn th => assume_tac th \\ assume_tac (SIMP_RULE (srw_ss()) [wordsTheory.WORD_LO] th))
+       >- (
+         `ad ∈ pan_guard_region` by simp [pan_guard_region_iff]
+         \\ `m1 = s.MEM` by simp [Abbr `m1`]
+         \\ qexists_tac `1 + 5`
+         \\ run_inst_det_after ``s0:arm8_state`` [inst_bwd_ldrb_th, inst_bwd_add11_th,
+                               inst_bwd_sub1_th, inst_bwd_cmp1_th, inst_bwd_blo1_tk]
+         \\ simp [combinTheory.APPLY_UPDATE_THM, bits_of_def]
+         \\ rpt conj_tac
+         \\ TRY (MATCH_MP_TAC (Q.SPEC `s0` arm8_ok_same_sys) \\ simp [] \\ EVAL_TAC)
+         \\ TRY (MATCH_MP_TAC (Q.SPEC `s0` sp_ok_same_sys) \\ simp [])
+         \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM])
+         \\ TRY (fs [bits_of_def]))
+       \\ Cases_on `(ad - 0x00420000w) <₊ 0x200w`
+       \\ pop_assum (fn th => assume_tac th \\ assume_tac (SIMP_RULE (srw_ss()) [wordsTheory.WORD_LO] th))
+       >- (
+         `ad ∈ pan_guard_region` by simp [pan_guard_region_iff]
+         \\ `m1 = s.MEM` by simp [Abbr `m1`]
+         \\ qexists_tac `1 + 8`
+         \\ run_inst_det_after ``s0:arm8_state`` [inst_bwd_ldrb_th, inst_bwd_add11_th,
+                               inst_bwd_sub1_th, inst_bwd_cmp1_th, inst_bwd_blo1_nt,
+                               inst_bwd_sub2_th, inst_bwd_cmp2_th, inst_bwd_blo2_tk]
+         \\ simp [combinTheory.APPLY_UPDATE_THM, bits_of_def]
+         \\ rpt conj_tac
+         \\ TRY (MATCH_MP_TAC (Q.SPEC `s0` arm8_ok_same_sys) \\ simp [] \\ EVAL_TAC)
+         \\ TRY (MATCH_MP_TAC (Q.SPEC `s0` sp_ok_same_sys) \\ simp [])
+         \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM])
+         \\ TRY (fs [bits_of_def]))
+       \\ `ad ∉ pan_guard_region` by simp [pan_guard_region_iff]
+       \\ `m1 = (ad =+ EL i bs) s.MEM` by simp [Abbr `m1`]
+       \\ qexists_tac `1 + 9`
+       \\ run_inst_det_after ``s0:arm8_state`` [inst_bwd_ldrb_th, inst_bwd_add11_th,
+                             inst_bwd_sub1_th, inst_bwd_cmp1_th, inst_bwd_blo1_nt,
+                             inst_bwd_sub2_th, inst_bwd_cmp2_th, inst_bwd_blo2_nt,
+                             inst_bwd_strb_th]
+       \\ simp [combinTheory.APPLY_UPDATE_THM, bits_of_def, Abbr `ad`]
+       \\ rpt conj_tac
+       \\ TRY (MATCH_MP_TAC (Q.SPEC `s0` arm8_ok_same_sys) \\ simp [] \\ EVAL_TAC)
+       \\ TRY (MATCH_MP_TAC (Q.SPEC `s0` sp_ok_same_sys) \\ simp [])
+       \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM])
+       \\ TRY (fs [bits_of_def]))
+  \\ `shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s_next.MEM` by simp []
+  \\ `s_next.MEM = (if dst + n2w i ∈ pan_guard_region then s.MEM else (dst + n2w i =+ EL i bs) s.MEM)` by
+       simp [Abbr `m1`, Abbr `ad`]
+  \\ Cases_on `1 < SUC i`
+  >- (
+    `(n2w i : word64) ≠ 0w` by (simp [wordsTheory.n2w_11, dimword_64] \\ decide_tac)
+    \\ qexists_tac `k1 + 1`
+    \\ run_inst_det_after ``s_next:arm8_state`` [inst_bwd_cbnz_tk]
+    \\ simp [bits_of_def]
+    \\ rpt conj_tac
+    \\ TRY (MATCH_MP_TAC (Q.SPEC `s_next` arm8_ok_same_sys) \\ simp [] \\ EVAL_TAC)
+    \\ TRY (MATCH_MP_TAC (Q.SPEC `s_next` sp_ok_same_sys) \\ simp [])
+    \\ TRY (fs [bits_of_def]))
+  \\ `i = 0` by decide_tac \\ rveq
+  \\ qexists_tac `k1 + 1`
+  \\ run_inst_det_after ``s_next:arm8_state`` [inst_bwd_cbnz_nt]
+  \\ simp [bits_of_def]
+  \\ rpt conj_tac
+  \\ TRY (qpat_x_assum `_ = s_next.MEM` (fn th => REWRITE_TAC [GSYM (CONJUNCT1 listTheory.EL), th]) \\ first_assum ACCEPT_TAC)
+  \\ TRY (MATCH_MP_TAC (Q.SPEC `s_next` arm8_ok_same_sys) \\ simp [] \\ EVAL_TAC)
+  \\ TRY (MATCH_MP_TAC (Q.SPEC `s_next` sp_ok_same_sys) \\ simp [])
+  \\ TRY (fs [bits_of_def])
+QED
+
+Theorem pan_install_bwd_loop[local]:
+  ∀r shim_ws cb_begin cb_end bm_buf_end s src dst n m0 bs.
+    shim_common_words_ok shim_ws ∧
+    slot_layout_ok cb_begin cb_end bm_buf_end ∧
+    arm8_ok (erase s) ∧ sp_ok s ∧
+    shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s.MEM ∧
+    s.PC = 0x420184w ∧
+    s.REG 0w = src ∧ s.REG 1w = n2w n ∧ s.REG 2w = dst ∧
+    s.REG 9w = n2w r ∧ s.REG 12w = 0x00400000w ∧ s.REG 13w = 0x00420000w ∧
+    n < 0x100000 ∧ 0 < r ∧ r ≤ n ∧ LENGTH bs = n ∧
+    (dst - src) <₊ n2w n ∧
+    (∀j. j < r ⇒ s.MEM (src + n2w j) = EL j bs) ∧
+    (∀a. a ∈ pan_prog_addresses_slot cb_end bm_buf_end ⇒
+         s.MEM a = if ∃k. r ≤ k ∧ k < n ∧ a = dst + n2w k then EL (@k. r ≤ k ∧ k < n ∧ a = dst + n2w k) bs else m0 a) ⇒
+    ∃k s'.
+      det_run k s s' ∧
+      s'.PC = 0x4201B0w ∧
+      s'.REG 2w = dst ∧ s'.REG 30w = s.REG 30w ∧
+      (∀r'. MEM r' [19;20;21;22;23;24;25;26;27;28] ⇒ s'.REG (n2w r') = s.REG (n2w r')) ∧
+      shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s'.MEM ∧
+      arm8_ok (erase s') ∧ sp_ok s' ∧ bits_of s' = bits_of s ∧ s'.SP_EL0 = s.SP_EL0 ∧
+      (∀a. a ∈ pan_prog_addresses_slot cb_end bm_buf_end ⇒
+           s'.MEM a = asm_write_bytearray dst bs m0 a)
+Proof
+  Induct_on `r` >- simp []
+  \\ rpt strip_tac
+  \\ `SUC r - 1 = r` by decide_tac
+  \\ `s.MEM (src + n2w r) = EL r bs` by simp []
+  \\ qspecl_then [`shim_ws`, `cb_begin`, `cb_end`, `bm_buf_end`, `s`, `src`, `dst`, `n`, `SUC r`, `bs`]
+       mp_tac pan_install_bwd_step
+  \\ impl_tac >- simp [] \\ simp [] \\ strip_tac
+  \\ `∀a. a ∈ pan_prog_addresses_slot cb_end bm_buf_end ⇒
+        s'.MEM a = if ∃j. r ≤ j ∧ j < n ∧ a = dst + n2w j
+                   then EL (@j. r ≤ j ∧ j < n ∧ a = dst + n2w j) bs else m0 a` by (
+       rpt strip_tac
+       \\ `a ∉ pan_guard_region` by (qspecl_then [`cb_begin`, `cb_end`, `bm_buf_end`, `a`] mp_tac pan_prog_disjoint_guard \\ simp [])
+       \\ qspecl_then [`pan_prog_addresses_slot cb_end bm_buf_end`, `pan_guard_region`, `s.MEM`, `s'.MEM`, `dst`, `n`, `r`, `m0`, `bs`, `a`]
+            mp_tac pan_bwd_mem_step
+       \\ impl_tac >- (rpt conj_tac \\ TRY (first_assum ACCEPT_TAC) \\ simp [])
+       \\ disch_then ACCEPT_TAC)
+  \\ pop_assum (fn hmem =>
+       Cases_on `r = 0`
+       >- (
+         qpat_x_assum `s'.MEM = _` kall_tac
+         \\ fs []
+         \\ qexists_tac `k` \\ qexists_tac `s'`
+         \\ rpt conj_tac \\ TRY (first_assum ACCEPT_TAC) \\ TRY (simp [] \\ NO_TAC)
+         \\ qx_gen_tac `a` \\ disch_tac
+         \\ mp_tac (Q.SPEC `a` hmem) \\ impl_tac >- first_assum ACCEPT_TAC
+         \\ disch_then SUBST1_TAC
+         \\ IF_CASES_TAC
+         >- (SELECT_ELIM_TAC \\ conj_tac >- first_assum ACCEPT_TAC
+             \\ qx_gen_tac `u` \\ strip_tac \\ pop_assum SUBST_ALL_TAC
+             \\ irule (GSYM asm_write_bytearray_read_el) \\ simp [dimword_64])
+         \\ pop_assum (fn th =>
+              irule (GSYM asm_write_bytearray_unchanged_lt)
+              \\ qx_gen_tac `u` \\ rpt strip_tac
+              \\ mp_tac (Q.SPEC `u` (SIMP_RULE bool_ss [NOT_EXISTS_THM] th))
+              \\ simp []))
+       \\ `1 < SUC r` by decide_tac
+       \\ `s'.PC = 0x420184w` by simp []
+       \\ `∀j. j < r ⇒ s'.MEM (src + n2w j) = EL j bs` by (
+            rpt strip_tac
+            \\ `dst + n2w r ≠ src + n2w j` by (qspecl_then [`src`, `dst`, `n`, `r`, `j`] mp_tac pan_overlap_bwd_disj \\ simp [])
+            \\ Cases_on `dst + n2w r ∈ pan_guard_region` \\ simp [combinTheory.APPLY_UPDATE_THM])
+       \\ qpat_x_assum `s'.MEM = _` kall_tac
+       \\ assume_tac hmem
+       \\ last_x_assum (qspecl_then [`shim_ws`, `cb_begin`, `cb_end`, `bm_buf_end`, `s'`, `src`, `dst`, `n`, `m0`, `bs`] mp_tac)
+       \\ impl_tac >- (rpt conj_tac \\ TRY (first_assum ACCEPT_TAC) \\ simp [])
+       \\ strip_tac
+       \\ qexists_tac `k + k'` \\ qexists_tac `s''`
+       \\ rpt conj_tac
+       \\ TRY (first_assum ACCEPT_TAC)
+       \\ TRY (irule det_run_add \\ qexists_tac `s'` \\ simp [] \\ NO_TAC)
+       \\ TRY (simp [] \\ NO_TAC)
+       \\ rpt strip_tac \\ simp [])
+QED
+
+Theorem cake_install_det_slot:
+  ∀shim_ws cb_begin cb_end bm_buf_end s bytes.
+    shim_common_words_ok shim_ws ∧
+    slot_layout_ok cb_begin cb_end bm_buf_end ∧
     arm8_ok (erase s) ∧ sp_ok s ∧
     shim_loaded_slot shim_ws cb_begin cb_end bm_buf_end s.MEM ∧
     s.PC = PAN_INSTALL_VENEER ∧
-    NRC (whole_step rrel wrel) n (inp, out, s) (inp_f, out_f, ms_f) ∧
-    svc_exit_group_rel ec ms_f ⇒
-    inp_f = inp ∧ out_f = out ∧ ec = 2w
+    aligned 2 (s.REG 30w) ∧ untagged (s.REG 30w) ∧
+    read_bytearray (s.REG 0w) (w2n (s.REG 1w))
+      (λa. if a ∈ pan_prog_addresses_slot cb_end bm_buf_end then SOME (s.MEM a) else NONE) = SOME bytes ⇒
+    ∃k s'.
+      0 < k ∧
+      det_run k s s' ∧
+      install_return_ok_slot shim_ws cb_begin cb_end bm_buf_end bytes s s'
 Proof
   rpt strip_tac
-  \\ drule_all cake_install_to_svc_exit_group_slot \\ simp [LET_THM] \\ strip_tac
-  \\ drule_all det_run_peel_nrc \\ strip_tac
-  \\ drule_all whole_step_nrc_exit_stuck \\ strip_tac
-  \\ rveq \\ fs [svc_exit_group_rel_def]
+  \\ `s.PC = 0x400090w` by fs [PAN_INSTALL_VENEER_def]
+  \\ imp_res_tac read_bytearray_mem_eq
+  \\ drule_all pan_read_bytearray_len_lt \\ strip_tac
+  \\ qabbrev_tac `n = w2n (s.REG 1w)`
+  \\ `s.REG 1w = n2w n` by simp [Abbr `n`]
+  \\ qpat_x_assum `∀i. _ ⇒ s.MEM _ = _` (assume_tac o SIMP_RULE (srw_ss()) [])
+  \\ Cases_on `n = 0`
+  >- (
+    `bytes = []` by (qpat_x_assum `LENGTH bytes = _` mp_tac \\ simp [listTheory.LENGTH_NIL])
+    \\ qexists_tac `4` \\ simp []
+    \\ run_inst_det_exists [veneer_install_th, inst_cbz_tk_th, inst_done_mov0_th, inst_done_ret_th]
+    \\ simp [install_return_ok_slot_def, miscTheory.asm_write_bytearray_def,
+             bits_of_def, combinTheory.APPLY_UPDATE_THM]
+    \\ rpt conj_tac
+    \\ TRY (MATCH_MP_TAC (Q.SPEC `s` arm8_ok_same_sys) \\ simp [])
+    \\ TRY (MATCH_MP_TAC (Q.SPEC `s` sp_ok_same_sys) \\ simp [])
+    \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM]))
+  \\ `0 < n` by (qpat_x_assum `n ≠ 0` mp_tac \\ decide_tac)
+  \\ `s.REG 1w ≠ 0w` by simp [wordsTheory.n2w_11, dimword_64]
+  \\ Cases_on `(s.REG 2w - s.REG 0w) <₊ n2w n`
+  >- (
+    (* Backward copy path *)
+    `¬((n2w n : word64) ≤₊ (s.REG 2w - s.REG 0w))` by simp [wordsTheory.WORD_NOT_LOWER_EQUAL]
+    \\ `∃s_bwd.
+          det_run 8 s s_bwd ∧
+          s_bwd.PC = 0x420184w ∧ s_bwd.MEM = s.MEM ∧
+          s_bwd.REG 0w = s.REG 0w ∧ s_bwd.REG 1w = n2w n ∧ s_bwd.REG 2w = s.REG 2w ∧
+          s_bwd.REG 9w = n2w n ∧ s_bwd.REG 12w = 0x00400000w ∧ s_bwd.REG 13w = 0x00420000w ∧
+          s_bwd.REG 30w = s.REG 30w ∧
+          (∀r. MEM r [19;20;21;22;23;24;25;26;27;28] ⇒ s_bwd.REG (n2w r) = s.REG (n2w r)) ∧
+          arm8_ok (erase s_bwd) ∧ sp_ok s_bwd ∧ bits_of s_bwd = bits_of s ∧ s_bwd.SP_EL0 = s.SP_EL0` by (
+         run_inst_det_exists [veneer_install_th, inst_cbz_nt_th, inst_mov12_th, inst_mov13_th,
+                              inst_sub9_th, inst_cmp91_th, inst_blo_bwd_th, inst_bwd_mov9_th]
+         \\ simp [combinTheory.APPLY_UPDATE_THM, bits_of_def]
+         \\ rpt conj_tac
+         \\ TRY (MATCH_MP_TAC (Q.SPEC `s` arm8_ok_same_sys) \\ simp [] \\ EVAL_TAC)
+         \\ TRY (MATCH_MP_TAC (Q.SPEC `s` sp_ok_same_sys) \\ simp [])
+         \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM]))
+    \\ qspecl_then [`n`, `shim_ws`, `cb_begin`, `cb_end`, `bm_buf_end`, `s_bwd`, `s.REG 0w`, `s.REG 2w`, `n`, `s.MEM`, `bytes`]
+         mp_tac pan_install_bwd_loop
+    \\ impl_tac >- (simp [] \\ rpt strip_tac
+                    \\ (IF_CASES_TAC >- metis_tac [arithmeticTheory.NOT_LESS])
+                    \\ simp [])
+    \\ strip_tac
+    \\ `∃s_fin.
+          det_run 2 s' s_fin ∧
+          install_return_ok_slot shim_ws cb_begin cb_end bm_buf_end bytes s s_fin` by (
+         run_inst_det_exists [inst_done_mov0_th, inst_done_ret_th]
+         \\ simp [install_return_ok_slot_def, bits_of_def, combinTheory.APPLY_UPDATE_THM]
+         \\ rpt conj_tac
+         \\ TRY (MATCH_MP_TAC (Q.SPEC `s'` arm8_ok_same_sys) \\ simp [])
+         \\ TRY (MATCH_MP_TAC (Q.SPEC `s'` sp_ok_same_sys) \\ simp [])
+         \\ TRY (fs [bits_of_def])
+         \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM]))
+    \\ qexists_tac `8 + (k + 2)` \\ qexists_tac `s_fin`
+    \\ rpt conj_tac
+    >- simp []
+    >- (irule det_run_add \\ qexists_tac `s_bwd` \\ conj_tac >- simp []
+        \\ irule det_run_add \\ qexists_tac `s'` \\ simp [])
+    \\ simp [])
+  (* Forward copy path *)
+  \\ `(n2w n : word64) ≤₊ (s.REG 2w - s.REG 0w)` by simp [GSYM wordsTheory.WORD_NOT_LOWER]
+  \\ `∃s_fwd.
+        det_run 8 s s_fwd ∧
+        s_fwd.PC = 0x42014Cw ∧ s_fwd.MEM = s.MEM ∧
+        s_fwd.REG 0w = s.REG 0w ∧ s_fwd.REG 1w = n2w n ∧ s_fwd.REG 2w = s.REG 2w ∧
+        s_fwd.REG 9w = 0w ∧ s_fwd.REG 12w = 0x00400000w ∧ s_fwd.REG 13w = 0x00420000w ∧
+        s_fwd.REG 30w = s.REG 30w ∧
+        (∀r. MEM r [19;20;21;22;23;24;25;26;27;28] ⇒ s_fwd.REG (n2w r) = s.REG (n2w r)) ∧
+        arm8_ok (erase s_fwd) ∧ sp_ok s_fwd ∧ bits_of s_fwd = bits_of s ∧ s_fwd.SP_EL0 = s.SP_EL0` by (
+       run_inst_det_exists [veneer_install_th, inst_cbz_nt_th, inst_mov12_th, inst_mov13_th,
+                            inst_sub9_th, inst_cmp91_th, inst_blo_fwd_th, inst_fwd_mov9_th]
+       \\ simp [combinTheory.APPLY_UPDATE_THM, bits_of_def]
+       \\ rpt conj_tac
+       \\ TRY (MATCH_MP_TAC (Q.SPEC `s` arm8_ok_same_sys) \\ simp [] \\ EVAL_TAC)
+       \\ TRY (MATCH_MP_TAC (Q.SPEC `s` sp_ok_same_sys) \\ simp [])
+       \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM]))
+  \\ qspecl_then [`n`, `shim_ws`, `cb_begin`, `cb_end`, `bm_buf_end`, `s_fwd`, `s.REG 0w`, `s.REG 2w`, `n`, `0`, `s.MEM`, `bytes`]
+       mp_tac pan_install_fwd_loop
+  \\ impl_tac >- simp []
+  \\ strip_tac
+  \\ `∃s_fin.
+        det_run 2 s' s_fin ∧
+        install_return_ok_slot shim_ws cb_begin cb_end bm_buf_end bytes s s_fin` by (
+       run_inst_det_exists [inst_done_mov0_th, inst_done_ret_th]
+       \\ simp [install_return_ok_slot_def, bits_of_def, combinTheory.APPLY_UPDATE_THM]
+       \\ rpt conj_tac
+       \\ TRY (MATCH_MP_TAC (Q.SPEC `s'` arm8_ok_same_sys) \\ simp [])
+       \\ TRY (MATCH_MP_TAC (Q.SPEC `s'` sp_ok_same_sys) \\ simp [])
+       \\ TRY (fs [bits_of_def])
+       \\ TRY (rpt strip_tac \\ rveq \\ simp [combinTheory.APPLY_UPDATE_THM]))
+  \\ qexists_tac `8 + (k + 2)` \\ qexists_tac `s_fin`
+  \\ rpt conj_tac
+  >- simp []
+  >- (irule det_run_add \\ qexists_tac `s_fwd` \\ conj_tac >- simp []
+      \\ irule det_run_add \\ qexists_tac `s'` \\ simp [])
+  \\ simp []
 QED
 
 end;
@@ -3044,8 +3966,8 @@ local
       (recv_universal, recv_noerr_exists, send_universal, send_noerr_exists)
     end
 
-  val shim16_len = prove (``LENGTH pan_shim16_words = 80``, simp [pan_shim16_words_def])
-  val shim64_len = prove (``LENGTH pan_shim64_words = 80``, simp [pan_shim64_words_def])
+  val shim16_len = prove (``LENGTH pan_shim16_words = 110``, simp [pan_shim16_words_def])
+  val shim64_len = prove (``LENGTH pan_shim64_words = 110``, simp [pan_shim64_words_def])
 in
   val (ffirecv16_universal_slot, ffirecv16_noerr_exists_slot,
        ffisend16_universal_slot, ffisend16_noerr_exists_slot) =
@@ -3081,6 +4003,18 @@ Definition pan_real_install_if_def:
     s with <| PC := s.REG 30w;
               REG := (0w =+ s.REG 2w) s.REG;
               MEM := asm_write_bytearray (s.REG 2w) bytes s.MEM |>
+End
+
+Definition mk_real_inst_if_slot_def:
+  mk_real_inst_if_slot (shim_ws:word32 list) (cb_begin:word64) (cb_end:word64) (bm_buf_end:word64)
+                       (Q : num -> word8 list -> arm8_state -> arm8_state -> bool)
+                       (k:num) (bytes:word8 list, s:arm8_state) : arm8_state =
+    if ∃s'. Q k bytes s s' ∧
+            install_return_ok_slot shim_ws cb_begin cb_end bm_buf_end bytes s s' then
+      @s'. Q k bytes s s' ∧
+           install_return_ok_slot shim_ws cb_begin cb_end bm_buf_end bytes s s'
+    else
+      pan_real_install_if k (bytes, s)
 End
 
 Theorem pan_mc_slot_mmio_min:
@@ -3151,10 +4085,11 @@ Proof
   \\ rpt strip_tac \\ decide_tac
 QED
 
-Theorem mk_real_ffi_if_slot_ok:
-  ∀shim_ws cb_begin cb_end bm_buf_end cbspace sn rn B P.
+Theorem mk_real_ffi_inst_if_slot_ok:
+  ∀shim_ws cb_begin cb_end bm_buf_end cbspace sn rn B P Q.
     real_interfer_ok_slot cb_end bm_buf_end cbspace [ExtCall sn; ExtCall rn] B
-      (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_buf_end P) pan_real_install_if
+      (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_buf_end P)
+      (mk_real_inst_if_slot shim_ws cb_begin cb_end bm_buf_end Q)
 Proof
   rpt gen_tac \\ PairCases_on `B`
   \\ simp [real_interfer_ok_slot_def, LET_THM]
@@ -3185,14 +4120,21 @@ Proof
     \\ rpt strip_tac \\ irule asm_write_bytearray_pointwise \\ simp [])
   >- (
     simp [targetSemTheory.install_interfer_ok_def, pan_mc_slot_def, arm8_target_def,
-          arm8_config_def, pan_real_install_if_def, erase_fields, arm8_ok_erase, restore_def]
-    \\ rpt strip_tac
+          arm8_config_def, mk_real_inst_if_slot_def]
+    \\ rpt gen_tac \\ strip_tac
     \\ `t1.regs 30 = ms2.REG 30w ∧ t1.regs 2 = ms2.REG 2w ∧
         (∀a. a ∈ t1.mem_domain ⇒ t1.mem a = ms2.MEM a) ∧
         (∀r. r < 32 ∧ ¬MEM r [18;26;31] ⇒ t1.regs r = ms2.REG (n2w r)) ∧
         arm8_ok ms2` by
        fs [asmPropsTheory.target_state_rel_def, arm8_target_def, arm8_config_def]
-    \\ simp [arm8_ok_def, combinTheory.APPLY_UPDATE_THM]
+    \\ IF_CASES_TAC
+    >- (
+      SELECT_ELIM_TAC \\ conj_tac >- metis_tac []
+      \\ rpt strip_tac
+      \\ fs [install_return_ok_slot_def, erase_fields, restore_def]
+      \\ rpt strip_tac \\ simp [] \\ irule asm_write_bytearray_pointwise \\ simp [])
+    \\ simp [pan_real_install_if_def, erase_fields, arm8_ok_erase, restore_def,
+             arm8_ok_def, combinTheory.APPLY_UPDATE_THM]
     \\ fs [arm8_ok_def]
     \\ rpt conj_tac
     >- (rpt strip_tac \\ irule asm_write_bytearray_pointwise \\ simp [])
@@ -3203,7 +4145,23 @@ Proof
     >- (SELECT_ELIM_TAC \\ conj_tac >- metis_tac []
         \\ rpt strip_tac \\ fs [ffi_return_ok_slot_def])
     \\ simp [pan_canonical_ffi_post_def, bits_of_def] \\ fs [bits_of_def])
-  \\ rpt strip_tac \\ simp [pan_real_install_if_def, bits_of_def] \\ fs [bits_of_def]
+  \\ rpt gen_tac \\ strip_tac \\ simp [mk_real_inst_if_slot_def]
+  \\ IF_CASES_TAC
+  >- (SELECT_ELIM_TAC \\ conj_tac >- metis_tac []
+      \\ rpt strip_tac \\ fs [install_return_ok_slot_def])
+  \\ simp [pan_real_install_if_def, bits_of_def] \\ fs [bits_of_def]
+QED
+
+Theorem mk_real_ffi_if_slot_ok:
+  ∀shim_ws cb_begin cb_end bm_buf_end cbspace sn rn B P.
+    real_interfer_ok_slot cb_end bm_buf_end cbspace [ExtCall sn; ExtCall rn] B
+      (mk_real_ffi_if_slot shim_ws cb_begin cb_end bm_buf_end P) pan_real_install_if
+Proof
+  rpt gen_tac
+  \\ `pan_real_install_if = mk_real_inst_if_slot shim_ws cb_begin cb_end bm_buf_end (λk bs s s'. F)` by
+       simp [FUN_EQ_THM, pairTheory.FORALL_PROD, mk_real_inst_if_slot_def]
+  \\ pop_assum SUBST1_TAC
+  \\ simp [mk_real_ffi_inst_if_slot_ok]
 QED
 
 Theorem real_interfer_ok_slot_imp_erase_ok:

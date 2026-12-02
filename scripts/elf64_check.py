@@ -22,7 +22,10 @@ EM_AARCH64 = 183
 PT_LOAD = 1
 PT_DYNAMIC = 2
 PT_INTERP = 3
+PT_NOTE = 4
 PT_GNU_STACK = 0x6474E551
+PT_GNU_PROPERTY = 0x6474E553
+ALLOWED_PTYPES = {PT_LOAD, PT_NOTE, PT_GNU_STACK, PT_GNU_PROPERTY}
 PAGE_SIZE = 4096
 
 PF_X = 1
@@ -146,13 +149,15 @@ def parse_elf64(data: bytes) -> dict:
         off = e_phoff + i * e_phentsize
         if off + 56 > len(data):
             raise ElfError("ELF_TRUNCATED_PHDR")
-        p_type, p_flags, p_offset, p_vaddr, _p_paddr, p_filesz, p_memsz, p_align = (
+        p_type, p_flags, p_offset, p_vaddr, p_paddr, p_filesz, p_memsz, p_align = (
             struct.unpack_from("<IIQQQQQQ", data, off)
         )
         if p_type == PT_INTERP:
             raise ElfError("ELF_FORBIDDEN_PT_INTERP")
         if p_type == PT_DYNAMIC:
             raise ElfError("ELF_FORBIDDEN_PT_DYNAMIC")
+        if p_type not in ALLOWED_PTYPES:
+            raise ElfError(f"ELF_UNEXPECTED_PTYPE (p_type=0x{p_type:x})")
         if p_type == PT_GNU_STACK:
             if (p_flags & ~(PF_R | PF_W | PF_X)) != 0:
                 raise ElfError(f"ELF_UNKNOWN_PFLAGS (flags=0x{p_flags:x})")
@@ -178,6 +183,7 @@ def parse_elf64(data: bytes) -> dict:
                     "flags": p_flags,
                     "offset": p_offset,
                     "vaddr": p_vaddr,
+                    "paddr": p_paddr,
                     "filesz": p_filesz,
                     "memsz": p_memsz,
                     "align": p_align,
@@ -220,11 +226,17 @@ def parse_elf64(data: bytes) -> dict:
         if sh["type"] == SHT_SYMTAB and sh["entsize"] >= 24:
             if sh["link"] >= len(shdrs):
                 raise ElfError("ELF_BAD_SYMTAB_LINK")
+            if sh["offset"] + sh["size"] > len(data):
+                raise ElfError("ELF_SYMTAB_OUT_OF_FILE")
             strtab = shdrs[sh["link"]]
+            if strtab["offset"] + strtab["size"] > len(data):
+                raise ElfError("ELF_STRTAB_OUT_OF_FILE")
             str_bytes = data[strtab["offset"] : strtab["offset"] + strtab["size"]]
             count = sh["size"] // sh["entsize"]
             for j in range(count):
                 soff = sh["offset"] + j * sh["entsize"]
+                if soff + 24 > len(data):
+                    raise ElfError("ELF_SYM_OUT_OF_FILE")
                 st_name, _st_info, _st_other, _st_shndx, st_value, _st_size = (
                     struct.unpack_from("<IBBHQQ", data, soff)
                 )
@@ -283,20 +295,43 @@ def verify_kernel_elf(
     elf = parse_elf64(data)
     loads = elf["loads"]
 
-    exec_segs = [s for s in loads if s["flags"] & PF_X]
-    data_segs = [s for s in loads if s["flags"] & PF_W]
+    exec_segs = [s for s in loads if s["flags"] == (PF_R | PF_X)]
+    data_segs = [s for s in loads if s["flags"] == (PF_R | PF_W)]
     if len(exec_segs) != 1 or len(data_segs) != 1:
         raise ElfError(f"ELF_EXPECTED_1_RX_1_RW (rx={len(exec_segs)} rw={len(data_segs)})")
     rx = exec_segs[0]
     rw = data_segs[0]
+
+    if baremetal:
+        if rx["paddr"] != rx["vaddr"] or rw["paddr"] != rw["vaddr"]:
+            raise ElfError(
+                f"ELF_BAREMETAL_PADDR_MISMATCH (rx p=0x{rx['paddr']:x}/v=0x{rx['vaddr']:x} "
+                f"rw p=0x{rw['paddr']:x}/v=0x{rw['vaddr']:x})"
+            )
 
     t_begin = layout["veneers_base"]
     c_main = layout["cake_main"]
     cb_begin = layout["cb_begin"]
     s_start = layout["shim_base"]
     s_end = layout["shim_end"]
+    cml_heap = layout["cml_heap"]
     bm_begin = layout["cake_bitmaps"]
     bm_end = layout["bm_buf_end"]
+    pan_heap = layout["pan_heap"]
+    pan_stack = layout["pan_stack"]
+    pan_stackend = layout["pan_stackend"]
+
+    if not (cml_heap < bm_begin <= bm_end <= pan_heap < pan_stack < pan_stackend):
+        raise ElfError("ELF_RW_LAYOUT_ORDER_INVALID")
+    if rw["vaddr"] > cml_heap or rw["vaddr"] + rw["memsz"] < pan_stackend:
+        raise ElfError(
+            f"ELF_RW_BOUNDS_UNCOVERED (rw=[0x{rw['vaddr']:x},0x{rw['vaddr']+rw['memsz']:x}) "
+            f"need=[0x{cml_heap:x},0x{pan_stackend:x}))"
+        )
+    if not baremetal:
+        rx_tmp = layout["rx_tmp"]
+        if not (bm_end <= rx_tmp and rx_tmp + layout["frame_bytes"] <= pan_heap):
+            raise ElfError("ELF_RX_TMP_BOUNDS_INVALID")
 
     if elf["entry"] != s_start:
         raise ElfError(f"ELF_ENTRY_MISMATCH (got 0x{elf['entry']:x} != expected 0x{s_start:x})")

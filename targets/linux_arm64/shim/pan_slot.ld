@@ -9,7 +9,7 @@
  *   0x00400000 .. 0x004000B0  Pancake veneers (cml_main + 2 FFI + install + exit)
  *   0x004000B0 .. 0x004040B0  Zero-GC Pancake ARM64 code (STRICT <= 16,384 B cap!)
  *   0x004040B0 .. 0x00420000  Verified zero-gap padding (ARM64 UDF#0 / NOP only)
- *   0x00420000 .. 0x00420140  Fixed raw ARM64 syscall shim (_start = 0x420000, 320 B)
+ *   0x00420000 .. 0x004201B8  Fixed raw ARM64 syscall shim (_start = 0x420000, 440 B)
  *   0x00430000 .. 0x00440000  cml_{heap,stack,stackend} + minimal bitmaps
  *   0x00440000 .. 0x00440040  pan_rx_tmp (64 B scratch receive buffer)
  *   0x00450000 .. 0x00490000  pan_heap (256 KiB static BaseAddr workspace)
