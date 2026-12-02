@@ -57,6 +57,10 @@ val audit_nonce       =
   case OS.Process.getEnv "HOL2PAN_AUDIT_NONCE" of
     SOME v => v
   | NONE => "";
+val audit_compiler    =
+  case OS.Process.getEnv "HOL2PAN_AUDIT_COMPILER" of
+    SOME "1" => true
+  | _ => false;
 
 val (is_baremetal, frame_bytes_str, shim_words_const_name, shim_words_def_name,
      send_nm_str, recv_nm_str, ffi_fn_name) =
@@ -82,6 +86,7 @@ val _ = List.app (fn t =>
 ) ([spec_thy_name, "panFrameSpec", "panFrameRunner", "panShimSpec",
     "panCompileCv", "panCompileLift"] @
    (if is_baremetal then ["panBaremetalSpec"] else []) @
+   (if audit_compiler then ["hol2panV2Core", "hol2panArena"] else []) @
    ["hol2panCore", "hol2panLoop",
     "ast", "panLang", "panSem", "pan_globals", "pan_to_wordProof", "pan_to_targetProof",
     "backend", "arm8_config", "data_to_word",
@@ -193,6 +198,15 @@ val _ = (
           ((words$w2w b2 : word64) ≪ 16) ‖ ((words$w2w b3 : word64) ≪ 24) ‖
           ((words$w2w b4 : word64) ≪ 32) ‖ ((words$w2w b5 : word64) ≪ 40) ‖
           ((words$w2w b6 : word64) ≪ 48) ‖ ((words$w2w b7 : word64) ≪ 56)``;
+  (* hol2panV2Core & hol2panArena (pinned only when HOL2PAN_AUDIT_COMPILER=1) *)
+  if audit_compiler then (
+    verify_pinned_def "hol2panV2Core" "w16_v_def"
+      (Parse.Term [QUOTE "∀w:word16. hol2panV2Core$w16_v w = panSem$Val (panSem$Word (words$w2w w : word64))"]);
+    verify_pinned_def "hol2panV2Core" "w32_v_def"
+      (Parse.Term [QUOTE "∀w:word32. hol2panV2Core$w32_v w = panSem$Val (panSem$Word (words$w2w w : word64))"]);
+    verify_pinned_def "hol2panArena" "arena_status_v_def"
+      (Parse.Term [QUOTE "hol2panArena$arena_status_v hol2panArena$ArenaOk = hol2panCore$w64_v 0w ∧ hol2panArena$arena_status_v hol2panArena$ArenaDuplicate = hol2panCore$w64_v 1w ∧ hol2panArena$arena_status_v hol2panArena$CapacityFull = hol2panCore$w64_v 2w"])
+  ) else ();
   (* panFrameSpec *)
   verify_pinned_def "panFrameSpec" "frame16_encode_def"
     ``∀(w0:word64) (w1:word64).
@@ -1503,6 +1517,9 @@ val wcet_ticks_int = let
     if is_thy_const "hol2panCore" "w64_v" tm then true
     else if is_thy_const "hol2panCore" "w8_v" tm then true
     else if is_thy_const "hol2panCore" "bool_v" tm then true
+    else if audit_compiler andalso is_thy_const "hol2panV2Core" "w16_v" tm then true
+    else if audit_compiler andalso is_thy_const "hol2panV2Core" "w32_v" tm then true
+    else if audit_compiler andalso is_thy_const "hol2panArena" "arena_status_v" tm then true
     else if is_comb tm then
       let val (f, args) = strip_comb tm in
         is_thy_const "hol2panCore" "pair_v" f andalso length args = 2 andalso
@@ -1515,20 +1532,40 @@ val wcet_ticks_int = let
         val ctors = TypeBase.constructors_of r_ty handle HOL_ERR _ => []
         val acc_defs = TypeBase.accessors_of r_ty handle HOL_ERR _ => []
       in
-        length ctors = 1 andalso not (null acc_defs) andalso is_comb body andalso
-        is_thy_const "panSem" "RStruct" (rator body) andalso
-        (let
-           val (elems, _) = listSyntax.dest_list (rand body)
-           val acc_consts = map (fn th => rator (lhs (snd (strip_forall (concl th))))) acc_defs
-         in
-           length elems = length acc_consts andalso
-           ListPair.all (fn (el_tm, acc_c) =>
-             is_comb el_tm andalso
-             let val (ef, ea) = dest_comb el_tm in
-               is_trusted_rep_fn ef andalso is_comb ea andalso
-               same_const (rator ea) acc_c andalso Term.aconv (rand ea) r_var
-             end) (elems, acc_consts)
-         end handle HOL_ERR _ => false)
+        if length ctors = 1 andalso not (null acc_defs) andalso is_comb body andalso
+           is_thy_const "panSem" "RStruct" (rator body) then
+          (let
+             val (elems, _) = listSyntax.dest_list (rand body)
+             val acc_consts = map (fn th => rator (lhs (snd (strip_forall (concl th))))) acc_defs
+           in
+             length elems = length acc_consts andalso
+             ListPair.all (fn (el_tm, acc_c) =>
+               is_comb el_tm andalso
+               let val (ef, ea) = dest_comb el_tm in
+                 is_trusted_rep_fn ef andalso is_comb ea andalso
+                 same_const (rator ea) acc_c andalso Term.aconv (rand ea) r_var
+               end) (elems, acc_consts)
+           end handle HOL_ERR _ => false)
+        else if audit_compiler andalso length ctors >= 2 andalso
+                List.all (fn c => type_of c = r_ty) ctors andalso
+                is_comb body andalso is_thy_const "panSem" "Val" (rator body) then
+          (let
+             val inner = rand body
+             val _ = if is_comb inner andalso is_thy_const "panSem" "Word" (rator inner)
+                     then () else raise mk_HOL_ERR "" "" ""
+             val (cf, cargs) = strip_comb (rand inner)
+             val case_c = TypeBase.case_const_of r_ty
+             val tag_tms = tl cargs
+             fun check_tags _ [] = true
+               | check_tags i (t::ts) =
+                   type_of t = ``:word64`` andalso
+                   (Arbnum.toInt (wordsSyntax.dest_word_literal t) = i handle _ => false) andalso
+                   check_tags (i + 1) ts
+           in
+             same_const cf case_c andalso length cargs = 1 + length ctors andalso
+             Term.aconv (hd cargs) r_var andalso check_tags 0 tag_tms
+           end handle HOL_ERR _ => false)
+        else false
       end
     else false
 
@@ -1558,13 +1595,14 @@ val wcet_ticks_int = let
     if is_comb val_tm then
       let val (ef, ea) = dest_comb val_tm in
         if is_trusted_rep_fn ef andalso is_arg_var ea then true
-        else if is_thy_const "panSem" "RStruct" ef then
+        else if is_thy_const "panSem" "RStruct" ef orelse
+                (audit_compiler andalso is_thy_const "panSem" "Val" ef) then
           List.exists (fn a => is_trusted_rep_fn (mk_abs (a, val_tm))) arg_vars
         else false
       end
     else false
 
-  val clock_opt : (term * int) option ref = ref NONE
+  val clock_opt  : (term * int) option ref = ref NONE
   val local_keys : term list ref = ref []
   val code_keys  : term list ref = ref []
   val code_reqs  : (term * term * term * term) list ref = ref []
@@ -1631,7 +1669,8 @@ val wcet_ticks_int = let
     handle HOL_ERR _ => die "WCET_CONCL_NOT_EXISTS_S'"
   val ex_conjs = strip_conj ex_body
   val _ = if length ex_conjs = 3 then ()
-          else die ("WCET_CONCL_MUST_HAVE_3_CONJUNCTS (got " ^ Int.toString (length ex_conjs) ^ ")")
+          else die ("WCET_CONCL_CONJUNCT_COUNT_MISMATCH (expected 3, got " ^
+                    Int.toString (length ex_conjs) ^ ")")
   val c1 = el 1 ex_conjs
   val c2 = el 2 ex_conjs
   val c3 = el 3 ex_conjs
