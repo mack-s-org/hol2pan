@@ -1,0 +1,12 @@
+HOL2Pan source release candidate
+
+The original HOL2Pan files carry the notice in LICENSE, with copyright (c)
+2026, hol2pan contributors. This local candidate preserves that license
+verbatim. Ownership and authorization to distribute this candidate are pending.
+
+The project uses the HOL4 theorem prover and theories, the CakeML project's
+Pancake syntax and semantics, and the Poly/ML implementation of Standard ML.
+The accompanying third_party directory contains copies of their upstream
+license notices. These notices identify independent projects and their
+respective copyright holders. See docs/RELATED_WORK.md for scientific
+attribution and docs/LICENSING.md for the scope of the source-license review.

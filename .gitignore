@@ -1,0 +1,11 @@
+.hol/
+build/
+__pycache__/
+*.pyc
+*.dumpedheap
+*.heap
+*.ui
+*.uo
+*Theory.dat
+*Theory.sig
+*Theory.sml
