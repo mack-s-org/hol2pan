@@ -1,0 +1,55 @@
+⊢ ∀hi lo. vlan_identifier hi lo = read_be16 hi lo && 4095w
+⊢ read_be16_pan_body =
+  Seq Tick
+    (Dec «_ret» One (shape_val One)
+       (Seq
+          (Assign Local «_ret»
+             (Op Or
+                [Op And
+                   [Shift Lsl (Var Local «p0_hi») (Const 8); Const 65535];
+                 Var Local «p1_lo»])) (Return (Var Local «_ret»))))
+⊢ functions [read_be16_pan_decl] =
+  [(«read_be16»,[(«p0_hi»,One); («p1_lo»,One)],read_be16_pan_body,One)]
+⊢ vlan_identifier_pan_body =
+  Seq Tick
+    (Dec «_ret» One (shape_val One)
+       (Seq
+          (Dec «_t1» One (shape_val One)
+             (Seq
+                (AssignCall (Local,«_t1») NONE «read_be16»
+                   [Var Local «p0_hi»; Var Local «p1_lo»])
+                (Assign Local «_ret» (Op And [Var Local «_t1»; Const 4095]))))
+          (Return (Var Local «_ret»))))
+⊢ vlan_identifier_pan_decl =
+  Function
+    <|name := «vlan_identifier»; inline := F; export := F;
+      params := [(«p0_hi»,One); («p1_lo»,One)];
+      body := vlan_identifier_pan_body; return := One|>
+⊢ ∀hi lo s.
+    s.clock ≥ 3 ∧ FLOOKUP s.locals «p0_hi» = SOME (w8_v hi) ∧
+    FLOOKUP s.locals «p1_lo» = SOME (w8_v lo) ∧
+    FLOOKUP s.code «read_be16» =
+    SOME ([(«p0_hi»,One); («p1_lo»,One)],read_be16_pan_body,One) ⇒
+    ∃s'.
+      evaluate (vlan_identifier_pan_body,s) =
+      (SOME (Return (w16_v (vlan_identifier hi lo))),s') ∧
+      s'.clock ≥ s.clock − 3 ∧ same_non_locals s' s
+⊢ ∀hi lo s.
+    vlan_state hi lo s =
+    s with
+    <|clock := 3; locals := FEMPTY⟨«p1_lo» ↦ w8_v lo; «p0_hi» ↦ w8_v hi⟩;
+      code := FEMPTY |++ functions [read_be16_pan_decl]|>
+⊢ ∀hi lo s.
+    FLOOKUP (vlan_state hi lo s).code «read_be16» =
+    SOME ([(«p0_hi»,One); («p1_lo»,One)],read_be16_pan_body,One)
+⊢ ∀hi lo s.
+    FST (evaluate (vlan_identifier_pan_body,vlan_state hi lo s)) =
+    SOME (Return (w16_v (vlan_identifier hi lo)))
+⊢ ∀s. FST (evaluate (vlan_identifier_pan_body,vlan_state 191w 255w s)) =
+      SOME (Return (w16_v 4095w))
+⊢ FST (evaluate (vlan_identifier_pan_body,vlan_state 191w 255w ARB)) =
+  SOME (Return (ValWord 4095w))
+⊢ FST
+    (evaluate
+       (vlan_identifier_pan_body,vlan_state 191w 255w ARB with code := FEMPTY)) =
+  SOME Error

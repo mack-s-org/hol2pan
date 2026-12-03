@@ -16,6 +16,7 @@ jobs:
           docker run --rm --network=none hol2pan-verify sh -ec '
             python3 scripts/verify.py --demo --backend
             cmp examples/certificates.txt build/demo.txt
+            cmp examples/packet-header.txt build/packet-header.txt
             cmp examples/backend/expected.txt build/backend.txt
           '
       - run: docker run --rm --network=none hol2pan-verify python3 tests/mutate_translation.py

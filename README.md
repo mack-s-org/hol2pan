@@ -23,7 +23,7 @@ make verify
 make demo
 ```
 
-The demo prints each source equation, generated AST, declaration, certificate and sample model evaluation. Successful replay ends with `HOL2PAN_REPLAY_OK`. The output is also available in `build/demo.txt`. A tool, proof, model or audit failure gives a nonzero exit status. From a clean machine with Docker, build the toolchain and replay with:
+The demo prints each source equation, generated AST, declaration, certificate and sample model evaluation. Successful replay ends with `HOL2PAN_REPLAY_OK`. The seven scalar examples are also in `build/demo.txt`. The packet-header example writes its installed-helper certificate and missing-code control to `build/packet-header.txt`. A tool, proof, model or audit failure gives a nonzero exit status. From a clean machine with Docker, build the toolchain and replay with:
 
 ```sh
 docker build -t hol2pan-review .

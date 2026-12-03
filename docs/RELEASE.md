@@ -11,10 +11,10 @@
 | G2 · fresh environment | BLOCKED | A fresh public-source Linux bootstrap is under evaluation. Prior cached imports and a clean project build on prepared upstreams provide different evidence. |
 | G3 · independent theorem replay | PASS | An independent reviewer rebuilt the four project theories from their sources and translated the examples against pinned upstreams. Another reviewer matched all seven closed certificates to fully specified expected terms. [Matrix](CLAIMS.md) |
 | G4 · semantic and adversarial audit | PASS | HOL established the unmasked counterexample. An independent mutation of the actual producer exited at the required source/body binding check. The harness rejected the mutant with the designated diagnostic. [Controls](ADVERSARIAL.md) |
-| G5 · reproducible examples | BLOCKED | Seven semantic examples produced matching transcripts in two local builds. Complete review of the optional compiler example remains open. [Examples](../examples/README.md) |
-| G6 · documentation to theorem | BLOCKED | The seven complete function theorems match the independent statement table. Check final compiler wording and the shipped transcript against the final replay. [Contract](CONTRACT.md) |
+| G5 · reproducible examples | PASS | Seven single-function model checks produced matching native transcripts. The packet example constructs an installed helper and tests missing code. The optional entry returns 0 and compiles to three wordLang functions. [Examples](../examples/README.md) |
+| G6 · documentation to theorem | PASS | The exact seven-statement table, full generated transcript, packet helper witness and compiler output distinguish logical return, compilation and execution. CI compares the printed public transcripts. [Contract](CONTRACT.md) |
 | G7 · prior art and novelty | PASS | Independent reviewer compared primary research, public interfaces, and the pinned Pancake compiler and decompiler. The contribution statement makes no priority claim. [Related work](RELATED_WORK.md) |
-| G8 · proprietary content and secrets | BLOCKED | The historical scan and source selection are complete. A final reviewer must inspect the exact archive contents and digest. [Provenance](PROVENANCE.md) |
+| G8 · proprietary content and secrets | BLOCKED | A reviewer checked the preliminary 55-file archive against Git and scanned its history and contents. Final archive digest review remains open. [Provenance](PROVENANCE.md) |
 | G9 · final independent release review | BLOCKED | Release approval requires resolution of all gates, approval of the archive digest, and a monitored private disclosure channel. |
 
 ## Local reproduction and packaging

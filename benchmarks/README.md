@@ -8,6 +8,8 @@ python3 benchmarks/measure.py build/measurement-1
 
 Choose a new directory for each run. Run sequentially on an idle host when comparing changes. The command records the exit code even on a failed replay. It keeps the log, per-stage wall times, the file digests, example terms and per-function CSV on a successful run. Local logs can contain installation paths.
 
+Add `--backend` to include the compiler example in the same measured replay. This mode requires the public `pan_to_word` dependency described in the installation guide.
+
 | Column | Unit and method |
 |---|---|
 | `precheck_us` | Wall time in microseconds for one invocation of the structural checker on the input equation. |

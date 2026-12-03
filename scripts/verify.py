@@ -2,6 +2,7 @@
 """Rebuild each project theory from source and print the flagship certificate."""
 
 import argparse
+import hashlib
 import json
 import os
 from pathlib import Path
@@ -49,8 +50,19 @@ def replay(demo, backend, build):
     # .uo file, heap or dependency file survives between replays.
     with tempfile.TemporaryDirectory(prefix='hol2pan-replay-') as tmp:
         scratch = Path(tmp)
-        (scratch / 'scripts').mkdir()
-        shutil.copyfile(ROOT / 'scripts/pancake.holmake', scratch / 'scripts/pancake.holmake')
+        targets = STAGES + (BACKEND,) if backend else STAGES
+        paths = [Path('scripts/pancake.holmake')]
+        for directory, _, sources in targets:
+            paths.extend(Path(directory) / name for name in ('Holmakefile', *sources))
+        snapshot = {path: (ROOT / path).read_bytes() for path in paths}
+        hashes = []
+        for path, data in snapshot.items():
+            if data != (ROOT / path).read_bytes():
+                raise ValueError(f'Source changed while taking snapshot: {path}')
+            dest = scratch / path
+            dest.parent.mkdir(parents=True, exist_ok=True)
+            dest.write_bytes(data)
+            hashes.append(f'{hashlib.sha256(data).hexdigest()}  {path.as_posix()}')
         output = scratch / 'demo.txt'
         timings = scratch / 'timings.csv'
         packet = scratch / 'packet-header.txt'
@@ -62,13 +74,8 @@ def replay(demo, backend, build):
                    HOL2PAN_PACKET_OUT=str(packet))
         env['PATH'] = str(hol / 'bin') + os.pathsep + env['PATH']
         stages = []
-        targets = STAGES + (BACKEND,) if backend else STAGES
-        for directory, target, sources in targets:
+        for directory, target, _ in targets:
             work = scratch / directory
-            work.mkdir()
-            shutil.copyfile(ROOT / directory / 'Holmakefile', work / 'Holmakefile')
-            for source in sources:
-                shutil.copyfile(ROOT / directory / source, work / source)
             # The first target replays four complete theories in sequence.
             seconds = '3600' if directory == 'theories' else '900'
             cmd = [timeout, seconds, str(hol / 'bin/Holmake'), '--qof', '-j', '1',
@@ -84,8 +91,10 @@ def replay(demo, backend, build):
             raise ValueError('Example replay produced an empty demonstration.')
         # Publish only outputs from a successful run. Use unique temp names on
         # the same filesystem so concurrent source replays cannot truncate them.
-        results = [('demo.txt', report), ('timings.csv', timings.read_text()), ('ancestry.txt', ancestry.read_text()),
-                   ('packet-header.txt', packet.read_text()), ('replay.json', json.dumps(stages, indent=2) + '\n')]
+        results = [('demo.txt', report), ('timings.csv', timings.read_text()),
+                   ('ancestry.txt', ancestry.read_text()), ('packet-header.txt', packet.read_text()),
+                   ('inputs.sha256', '\n'.join(hashes) + '\n'),
+                   ('replay.json', json.dumps(stages, indent=2) + '\n')]
         if backend:
             results.append(('backend.txt', backend_output.read_text()))
         for name, result in results:

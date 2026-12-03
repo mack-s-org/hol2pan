@@ -36,7 +36,7 @@ For the packaged byte example, `releaseBackend$entry_returns_bump8` evaluates an
 
 ## Evaluation
 
-The suite includes wrapping arithmetic, conditional selection, fixed iteration, restricted recursion, a byte-order operation and the identity function. Each example produces a body and full certificate, as well as a checked concrete source and target sample. The flagship returns byte zero for an input of 255. The unmasked mutation returns the target word 256.
+The suite includes wrapping arithmetic, conditional selection, fixed iteration, restricted recursion, a byte-order operation and the identity function. A packet-header example combines the two-byte decoder with a VLAN identifier mask. Its code map witnesses the decoder premise for all input bytes. Removing the helper gives a modeled Error. Each example produces a body and full certificate, as well as a checked concrete source and target sample. The flagship returns byte zero for an input of 255. The unmasked mutation returns the target word 256.
 
 The benchmark measures precheck, combined translation and proof generation, per-stage proof rebuild time, target AST size and direct Pancake model evaluation. Two iteration bounds exercise the same function shape. These measurements describe the implementation and host. The program clock is a semantic quantity. CPU cycles, physical deadlines and code size after instruction selection require separate experiments. [Measurement method and raw results](../benchmarks/README.md) · [Controls and failed trials](ADVERSARIAL.md)
 

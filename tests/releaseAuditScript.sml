@@ -15,6 +15,20 @@ fun matches goal th = null (hyp th) andalso Term.aconv goal (concl th);
 fun require msg b = if b then () else raise Fail msg;
 val _ = require "wrong bump8 theorem" (matches expected cert);
 
+val packet_goal = ``∀(hi:word8) (lo:word8) (s:(64,'ffi) panSem$state).
+  s.clock ≥ 3 ∧ FLOOKUP s.locals «p0_hi» = SOME (w8_v hi) ∧
+  FLOOKUP s.locals «p1_lo» = SOME (w8_v lo) ∧
+  FLOOKUP s.code «read_be16» = SOME ([(«p0_hi»,One); («p1_lo»,One)],
+                                     packetHeader$read_be16_pan_body, One) ⇒
+  ∃s'. panSem$evaluate (packetHeader$vlan_identifier_pan_body,s) =
+       (SOME (panSem$Return (w16_v (packetHeader$vlan_identifier hi lo))),s') ∧
+       s'.clock ≥ s.clock - 3 ∧ same_non_locals s' s``;
+val packet_cert = packetHeaderTheory.vlan_identifier_pan_wcet;
+val _ = require "wrong VLAN caller certificate" (matches packet_goal packet_cert);
+val wrong_helper = Term.subst
+  [``packetHeader$read_be16_pan_body`` |-> ``releaseExamples$read_be16_pan_body``] packet_goal;
+val _ = require "accepted a different installed helper body" (not (matches wrong_helper packet_cert));
+
 (* Plausible but invalid certificates must fail the same consumer check. *)
 val _ = require "accepted an extra premise"
   (not (matches expected (DISCH F cert)));

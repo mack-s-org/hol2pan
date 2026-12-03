@@ -11,9 +11,11 @@ docker run --rm --network=none hol2pan-verify make demo
 docker run --rm --network=none hol2pan-verify make backend
 ```
 
-`make verify` replays the four project theories, loads the translator to build the example theory, and runs its adversarial checks. `make demo` also prints the source equations, generated Pancake ASTs, certificates and sample evaluations. `make backend` also evaluates the upstream Pancake-to-wordLang compiler for one example. A successful run ends with `HOL2PAN_REPLAY_OK`. A proof, compilation, timeout or test failure gives a nonzero exit status. A successful invocation writes `build/demo.txt`, `packet-header.txt`, `ancestry.txt`, `replay.json` and `timings.csv` under `build/`. The backend run also writes `build/backend.txt`. A disposable container discards this directory when it exits. Mount a writable host directory on `/opt/hol2pan-src/build` to keep these outputs.
+`make verify` replays the four project theories, loads the translator to build the example theory, and runs its adversarial checks. `make demo` also prints the source equations, generated Pancake ASTs, certificates and sample evaluations. `make backend` also evaluates the upstream Pancake-to-wordLang compiler for one example. A successful run ends with `HOL2PAN_REPLAY_OK`. A proof, compilation, timeout or test failure gives a nonzero exit status. A successful invocation writes the proof transcripts, `ancestry.txt`, `inputs.sha256`, `replay.json` and `timings.csv` under `build/`. `inputs.sha256` identifies the project inputs copied before the first Holmake process starts. The backend run also writes `build/backend.txt`. A disposable container discards this directory when it exits. Mount a writable host directory on `/opt/hol2pan-src/build` to keep these outputs.
 
 ## Native build
+
+For an evidence record, use a new directory for each invocation, for example `python3 scripts/verify.py --demo --backend --output-dir build/run-001`. The driver replaces individual output files only after all requested stages pass. A failed rerun in a reused directory can leave earlier results there. A core-only run also leaves any earlier backend transcript in place.
 
 Use GNU Make, GNU coreutils, Git, Python 3, a C/C++ toolchain, GMP and libffi development headers. The Dockerfile lists the Ubuntu packages. The bootstrap script expects an empty destination directory. Choose an absolute path without spaces. For example, on Ubuntu with these dependencies installed, run
 

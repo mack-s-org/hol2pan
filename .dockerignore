@@ -19,6 +19,7 @@
 !examples/Holmakefile
 !examples/*Script.sml
 !examples/certificates.txt
+!examples/packet-header.txt
 !examples/backend/
 !examples/backend/expected.txt
 !examples/backend/Holmakefile

@@ -41,6 +41,8 @@ A reviewer reconstructed the seven complete expected HOL terms from the schema i
 
 Run `make verify` for the mechanical seven-term comparison in [releaseAuditScript.sml](../tests/releaseAuditScript.sml). Its negative control alters only the expected iteration bound. Run `make demo` to inspect each equation in `build/demo.txt`. The expected body name for a row `f` is `releaseExamples$f_pan_body`, and the return expression names `releaseExamples$f`. The antecedent has no helper lookup in these seven examples. Each conclusion has both the residual clock lower bound and `same_non_locals`. The checked import included 295 theories in the ancestry including the root, and only the four standard `bool` axioms. The reviewer checked the tags of every exported definition and theorem in this ancestry. This count describes the prepared upstream heap used for that inspection. The clean build may load a smaller dependency closure.
 
+The reviewer also built `packetHeaderTheory.uo` with the candidate translator (SHA-256 `af11720016980f74f95e330e8eaf5439cf79ed57239737c554c4b05ac2a043af`) and imported that theory in a separate HOL process. The full expected caller theorem matched with `Term.aconv`. Replacing the certified helper body with its same-named constant from the other theory failed the comparison. The shipped consumer repeats both checks. [Exact caller goal and negative control](../tests/releaseAuditScript.sml)
+
 ## Predecessor inventory
 
 Historical source identifiers refer to HOL2Pan commit `7762c1bc652b4fe4d0f8fa8eb558508ec3f3e0ed`. These artifacts provide context for the compiler path. Their assembly shims, file gates, ELF files, cached theories, orchestration, and application sources are outside the candidate. A candidate clone does not need access to the predecessor. No candidate claim depends on its availability.
@@ -135,4 +137,27 @@ for accel, cpu in [("tcg", "cortex-a53"), ("hvf", "host")]:
         p.wait(timeout=5)
 ```
 
-The predecessor reported Linux ARM64 Docker runs and bare-metal QEMU tests. A Docker platform selector alone cannot distinguish native instructions, virtualization and instruction-set emulation. The repeatable executions here concern historical artifacts. The standalone demonstration executes the function in Pancake semantics. Its optional compiler example evaluates a further compiler stage into wordLang.
+The reviewers also executed the historical **v2 Linux auto-clamp ELF** in an offline ARM64 Linux guest on an Apple ARM64 host. The ELF hash was `ddba87ab32cfed2608fef6b454495e2015e143f1e3727aeb1813ddedb74bc356`. The process exited 0. Both 64-byte responses matched the expected words, including the consecutive nonces and state change. The guest used the Linux/ARM64 member of the Alpine index identified below. This observation covers those inputs in that guest. A Docker platform selector alone cannot distinguish native instructions, virtualization and instruction-set emulation.
+
+```python
+# Run in the predecessor checkout with the indicated executable available.
+import hashlib
+import struct
+import subprocess
+from pathlib import Path
+
+elf = Path("examples/04_auto_clamp_guardrail/build/autoclamp-arm64").resolve()
+assert hashlib.sha256(elf.read_bytes()).hexdigest() == (
+    "ddba87ab32cfed2608fef6b454495e2015e143f1e3727aeb1813ddedb74bc356")
+image = "alpine@sha256:f59abe656b692d901e184be3445e084786602108599d2a51d229c0f5a48c71bf"
+frames = [(1, 0, 0, 0, 5, 7, 0, 101), (1, 0, 0, 0, 3, 7, 0, 102)]
+expected = [(0, 0, 5, 0, 1, 1, 0, 101), (1, 0, 5, 0, 1, 2, 0, 102)]
+proc = subprocess.run(
+    ["docker", "run", "--rm", "-i", "--network=none", "--platform=linux/arm64",
+     "--mount", f"type=bind,source={elf},target=/program,readonly", image, "/program"],
+    input=b"".join(struct.pack("<8Q", *frame) for frame in frames),
+    stdout=subprocess.PIPE, timeout=60, check=True)
+assert list(struct.iter_unpack("<8Q", proc.stdout)) == expected
+```
+
+These executions concern historical artifacts. The standalone demonstration executes its generated functions in Pancake semantics. Its optional compiler example evaluates a further compiler stage into wordLang.

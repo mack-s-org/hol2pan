@@ -8,6 +8,7 @@ The correctness check compares a theorem about the body with a goal written at t
 | Wrong source or body | The consumer checks the full conclusion by HOL alpha-equivalence. It rejects a certificate from another function and a substituted target. The separate producer mutation replaces a generated body with `Return (Const 1)` and keeps the original proof path. Its replay must fail at the binding check. |
 | Vacuity or a hidden assumption | The consumer rejects an additional false antecedent and an added open hypothesis. `bump8_wrap` and the constructed sample states witness the flagship's lookup and clock premises. Generic helper users still must establish their individual lookups. |
 | Incorrect declaration | `<function>_pan_entry` extracts the upstream `panLang$functions` entry for the generated declaration and proves its body and signature. |
+| Missing or substituted helper | The packet example installs its generated decoder in a finite code map and proves the return value for all input bytes. Clearing the map yields Error. Replacing only the named decoder body in the expected theorem fails an independent full-statement comparison. |
 | Name collision | Distinct source constants can have the same unqualified name. A test registers an identity helper, then asks to translate another theory's different function of that name. The translator rejects it before defining the second body. |
 | Unsupported shape, recursion, operation or premise | The tests submit dynamic lists, runtime fuel, unsupported recursion, a byte shift without a lowering rule, and an equation with an open hypothesis. Acceptance makes the test fail. |
 | Axioms, oracles and proof shortcuts | The test enumerates the examples' ancestor theories and their declared axioms. It inspects oracle/direct-axiom tags on exported definitions and theorems in that closure. It inspects open hypotheses on project definitions and theorems. Metadata controls insert an unexpected oracle or extra axiom into the predicate's input. These controls do not establish the authenticity of arbitrary serialized inputs. |
@@ -29,3 +30,7 @@ The native mutation run printed the following lines and exited 0. This is the te
 REJECTED_WRONG_EMITTED_BODY
 certificate does not identify the emitted body and source: bump8
 ```
+
+## Replay input consistency
+
+A native development run exited 1 when a test theory began importing `packetHeader` while an older invocation was still building the previous example target. Its log reported that `packetHeaderTheory` was undeclared. The current driver fixes the selected stage list at startup and copies all source inputs before starting the first proof. It records the copied hashes. The failed run supplies no passing certificate or timing result.
