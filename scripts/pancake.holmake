@@ -1,0 +1,2 @@
+# Libraries used by the translation rules and the upstream semantic definitions.
+PAN_INCLUDES = $(CAKEMLDIR)/misc $(CAKEMLDIR)/pancake $(CAKEMLDIR)/pancake/semantics $(CAKEMLDIR)/compiler/encoders/asm $(CAKEMLDIR)/compiler/backend/semantics

@@ -1,0 +1,21 @@
+name: Replay HOL2Pan proofs
+on: [push, pull_request, workflow_dispatch]
+permissions:
+  contents: read
+jobs:
+  replay:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683 # v4.2.2
+        with:
+          persist-credentials: false
+      - run: python3 tests/toolchain_inputs.py
+      - run: docker build --progress=plain --build-arg JOBS=2 -t hol2pan-verify .
+      - run: |
+          docker run --rm --network=none hol2pan-verify sh -ec '
+            python3 scripts/verify.py --demo --backend
+            cmp examples/certificates.txt build/demo.txt
+            cmp examples/backend/expected.txt build/backend.txt
+          '
+      - run: docker run --rm --network=none hol2pan-verify python3 tests/mutate_translation.py

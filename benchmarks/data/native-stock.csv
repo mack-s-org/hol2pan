@@ -1,0 +1,8 @@
+function,precheck_us,translate_including_proof_us,body_term_nodes,clock_bound,target_eval_us
+bump8,43,33826,415,1,7624
+choose_word,25,383371,873,1,3654
+iterate4,27,35197,1391,5,230886
+iterate16,23,225193,1395,17,739154
+read_be16,328,284790,565,1,16480
+advance,74,32699,2165,5,54714
+identity_word,17,260495,361,1,1419

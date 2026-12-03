@@ -1,0 +1,220 @@
+⊢ ∀x. bump8 x = x + 1w
+⊢ bump8_pan_body =
+  Seq Tick
+    (Dec «_ret» One (shape_val One)
+       (Seq
+          (Assign Local «_ret»
+             (Op And [Op Add [Var Local «p0_x»; Const 1]; Const 255]))
+          (Return (Var Local «_ret»))))
+⊢ bump8_pan_decl =
+  Function
+    <|name := «bump8»; inline := F; export := F; params := [(«p0_x»,One)];
+      body := bump8_pan_body; return := One|>
+⊢ functions [bump8_pan_decl] = [(«bump8»,[(«p0_x»,One)],bump8_pan_body,One)]
+⊢ ∀x s.
+    s.clock ≥ 1 ∧ FLOOKUP s.locals «p0_x» = SOME (w8_v x) ⇒
+    ∃s'.
+      evaluate (bump8_pan_body,s) = (SOME (Return (w8_v (bump8 x))),s') ∧
+      s'.clock ≥ s.clock − 1 ∧ same_non_locals s' s
+⊢ bump8 255w = 0w
+⊢ FST
+    (evaluate
+       (bump8_pan_body,<|clock := 1; locals := FEMPTY⟨«p0_x» ↦ w8_v 255w⟩|>)) =
+  SOME (Return (ValWord 0w))
+⊢ ∀x limit. choose_word x limit = if x <₊ limit then x else limit
+⊢ choose_word_pan_body =
+  Seq Tick
+    (Dec «_ret» One (shape_val One)
+       (Seq
+          (If (Cmp Lower (Var Local «p0_x») (Var Local «p1_limit»))
+             (Assign Local «_ret» (Var Local «p0_x»))
+             (Assign Local «_ret» (Var Local «p1_limit»)))
+          (Return (Var Local «_ret»))))
+⊢ choose_word_pan_decl =
+  Function
+    <|name := «choose_word»; inline := F; export := F;
+      params := [(«p0_x»,One); («p1_limit»,One)];
+      body := choose_word_pan_body; return := One|>
+⊢ functions [choose_word_pan_decl] =
+  [(«choose_word»,[(«p0_x»,One); («p1_limit»,One)],choose_word_pan_body,One)]
+⊢ ∀x limit s.
+    s.clock ≥ 1 ∧ FLOOKUP s.locals «p0_x» = SOME (w64_v x) ∧
+    FLOOKUP s.locals «p1_limit» = SOME (w64_v limit) ⇒
+    ∃s'.
+      evaluate (choose_word_pan_body,s) =
+      (SOME (Return (w64_v (choose_word x limit))),s') ∧
+      s'.clock ≥ s.clock − 1 ∧ same_non_locals s' s
+⊢ choose_word 11w 8w = 8w
+⊢ FST
+    (evaluate
+       (choose_word_pan_body,
+        <|clock := 1;
+          locals := FEMPTY⟨«p1_limit» ↦ w64_v 8w; «p0_x» ↦ w64_v 11w⟩|>)) =
+  SOME (Return (ValWord 8w))
+⊢ ∀x. iterate4 x = FUNPOW (λa. a + 3w) 4 x
+⊢ iterate4_pan_body =
+  Seq Tick
+    (Dec «_ret» One (shape_val One)
+       (Seq
+          (Dec «_cnt0» One (Const 4)
+             (Dec «_acc1» One (shape_val One)
+                (Seq (Assign Local «_acc1» (Var Local «p0_x»))
+                   (Seq
+                      (While (Cmp NotEqual (Var Local «_cnt0») (Const 0))
+                         (Seq
+                            (Assign Local «_acc1»
+                               (Op Add [Var Local «_acc1»; Const 3]))
+                            (Assign Local «_cnt0»
+                               (Op Sub [Var Local «_cnt0»; Const 1]))))
+                      (Assign Local «_ret» (Var Local «_acc1»))))))
+          (Return (Var Local «_ret»))))
+⊢ iterate4_pan_decl =
+  Function
+    <|name := «iterate4»; inline := F; export := F; params := [(«p0_x»,One)];
+      body := iterate4_pan_body; return := One|>
+⊢ functions [iterate4_pan_decl] =
+  [(«iterate4»,[(«p0_x»,One)],iterate4_pan_body,One)]
+⊢ ∀x s.
+    s.clock ≥ 5 ∧ FLOOKUP s.locals «p0_x» = SOME (w64_v x) ⇒
+    ∃s'.
+      evaluate (iterate4_pan_body,s) =
+      (SOME (Return (w64_v (iterate4 x))),s') ∧ s'.clock ≥ s.clock − 5 ∧
+      same_non_locals s' s
+⊢ iterate4 2w = 14w
+⊢ FST
+    (evaluate
+       (iterate4_pan_body,<|clock := 5; locals := FEMPTY⟨«p0_x» ↦ w64_v 2w⟩|>)) =
+  SOME (Return (ValWord 14w))
+⊢ ∀x. iterate16 x = FUNPOW (λa. a + 3w) 16 x
+⊢ iterate16_pan_body =
+  Seq Tick
+    (Dec «_ret» One (shape_val One)
+       (Seq
+          (Dec «_cnt0» One (Const 16)
+             (Dec «_acc1» One (shape_val One)
+                (Seq (Assign Local «_acc1» (Var Local «p0_x»))
+                   (Seq
+                      (While (Cmp NotEqual (Var Local «_cnt0») (Const 0))
+                         (Seq
+                            (Assign Local «_acc1»
+                               (Op Add [Var Local «_acc1»; Const 3]))
+                            (Assign Local «_cnt0»
+                               (Op Sub [Var Local «_cnt0»; Const 1]))))
+                      (Assign Local «_ret» (Var Local «_acc1»))))))
+          (Return (Var Local «_ret»))))
+⊢ iterate16_pan_decl =
+  Function
+    <|name := «iterate16»; inline := F; export := F;
+      params := [(«p0_x»,One)]; body := iterate16_pan_body; return := One|>
+⊢ functions [iterate16_pan_decl] =
+  [(«iterate16»,[(«p0_x»,One)],iterate16_pan_body,One)]
+⊢ ∀x s.
+    s.clock ≥ 17 ∧ FLOOKUP s.locals «p0_x» = SOME (w64_v x) ⇒
+    ∃s'.
+      evaluate (iterate16_pan_body,s) =
+      (SOME (Return (w64_v (iterate16 x))),s') ∧ s'.clock ≥ s.clock − 17 ∧
+      same_non_locals s' s
+⊢ iterate16 2w = 50w
+⊢ FST
+    (evaluate
+       (iterate16_pan_body,
+        <|clock := 17; locals := FEMPTY⟨«p0_x» ↦ w64_v 2w⟩|>)) =
+  SOME (Return (ValWord 50w))
+⊢ ∀hi lo. read_be16 hi lo = w2w hi ≪ 8 ‖ w2w lo
+⊢ read_be16_pan_body =
+  Seq Tick
+    (Dec «_ret» One (shape_val One)
+       (Seq
+          (Assign Local «_ret»
+             (Op Or
+                [Op And
+                   [Shift Lsl (Var Local «p0_hi») (Const 8); Const 65535];
+                 Var Local «p1_lo»])) (Return (Var Local «_ret»))))
+⊢ read_be16_pan_decl =
+  Function
+    <|name := «read_be16»; inline := F; export := F;
+      params := [(«p0_hi»,One); («p1_lo»,One)]; body := read_be16_pan_body;
+      return := One|>
+⊢ functions [read_be16_pan_decl] =
+  [(«read_be16»,[(«p0_hi»,One); («p1_lo»,One)],read_be16_pan_body,One)]
+⊢ ∀hi lo s.
+    s.clock ≥ 1 ∧ FLOOKUP s.locals «p0_hi» = SOME (w8_v hi) ∧
+    FLOOKUP s.locals «p1_lo» = SOME (w8_v lo) ⇒
+    ∃s'.
+      evaluate (read_be16_pan_body,s) =
+      (SOME (Return (w16_v (read_be16 hi lo))),s') ∧ s'.clock ≥ s.clock − 1 ∧
+      same_non_locals s' s
+⊢ read_be16 171w 205w = 43981w
+⊢ FST
+    (evaluate
+       (read_be16_pan_body,
+        <|clock := 1;
+          locals := FEMPTY⟨«p1_lo» ↦ w8_v 205w; «p0_hi» ↦ w8_v 171w⟩|>)) =
+  SOME (Return (ValWord 43981w))
+⊢ ∀x. advance x = count_until 4 x
+⊢ advance_pan_body =
+  Seq Tick
+    (Dec «_ret» One (shape_val One)
+       (Seq
+          (Seq (Assign Local «_ret» (Var Local «p0_x»))
+             (Dec «_tw_cnt0» One (Const 4)
+                (Dec «_tw_cnd1» One (Const 0)
+                   (Seq
+                      (Assign Local «_tw_cnd1»
+                         (Cmp Lower (Var Local «_ret») (Const 10)))
+                      (While
+                         (Op And
+                            [Cmp NotEqual (Var Local «_tw_cnt0») (Const 0);
+                             Var Local «_tw_cnd1»])
+                         (Seq
+                            (Assign Local «_ret»
+                               (Op Add [Var Local «_ret»; Const 1]))
+                            (Seq
+                               (Assign Local «_tw_cnt0»
+                                  (Op Sub [Var Local «_tw_cnt0»; Const 1]))
+                               (Assign Local «_tw_cnd1»
+                                  (Cmp Lower (Var Local «_ret») (Const 10))))))))))
+          (Return (Var Local «_ret»))))
+⊢ advance_pan_decl =
+  Function
+    <|name := «advance»; inline := F; export := F; params := [(«p0_x»,One)];
+      body := advance_pan_body; return := One|>
+⊢ functions [advance_pan_decl] =
+  [(«advance»,[(«p0_x»,One)],advance_pan_body,One)]
+⊢ ∀x s.
+    s.clock ≥ 5 ∧ FLOOKUP s.locals «p0_x» = SOME (w64_v x) ⇒
+    ∃s'.
+      evaluate (advance_pan_body,s) = (SOME (Return (w64_v (advance x))),s') ∧
+      s'.clock ≥ s.clock − 5 ∧ same_non_locals s' s
+⊢ advance 8w = 10w
+⊢ FST
+    (evaluate
+       (advance_pan_body,<|clock := 5; locals := FEMPTY⟨«p0_x» ↦ w64_v 8w⟩|>)) =
+  SOME (Return (ValWord 10w))
+⊢ ∀x. identity_word x = x
+⊢ identity_word_pan_body =
+  Seq Tick
+    (Dec «_ret» One (shape_val One)
+       (Seq (Assign Local «_ret» (Var Local «p0_x»))
+          (Return (Var Local «_ret»))))
+⊢ identity_word_pan_decl =
+  Function
+    <|name := «identity_word»; inline := F; export := F;
+      params := [(«p0_x»,One)]; body := identity_word_pan_body;
+      return := One|>
+⊢ functions [identity_word_pan_decl] =
+  [(«identity_word»,[(«p0_x»,One)],identity_word_pan_body,One)]
+⊢ ∀x s.
+    s.clock ≥ 1 ∧ FLOOKUP s.locals «p0_x» = SOME (w64_v x) ⇒
+    ∃s'.
+      evaluate (identity_word_pan_body,s) =
+      (SOME (Return (w64_v (identity_word x))),s') ∧ s'.clock ≥ s.clock − 1 ∧
+      same_non_locals s' s
+⊢ identity_word 17w = 17w
+⊢ FST
+    (evaluate
+       (identity_word_pan_body,
+        <|clock := 1; locals := FEMPTY⟨«p0_x» ↦ w64_v 17w⟩|>)) =
+  SOME (Return (ValWord 17w))
+⊢ ∀s. FST (evaluate (bump8_pan_body,bump8_state 255w s)) =
+      SOME (Return (w8_v 0w))

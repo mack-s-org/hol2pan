@@ -1,0 +1,21 @@
+⊢ byte_program = [main_decl; bump8_pan_decl]
+⊢ main_decl =
+  Function
+    <|name := «main»; inline := F; export := F; params := [];
+      body := TailCall «bump8» [Const 255]; return := One|>
+⊢ ∀s. entry_result s 3 = SOME (Return (w8_v (bump8 255w)))
+⊢ compile_prog ARMv8 byte_program =
+  [(70,1,Seq Skip (Seq (Call NONE (SOME 71) [0] NONE) Skip));
+   (71,1,
+    Seq (Assign 2 (Const 255)) (Seq (Call NONE (SOME 72) [0; 2] NONE) Skip));
+   (72,2,
+    Seq Tick
+      (Seq Skip
+         (Seq Skip
+            (Seq
+               (Seq
+                  (Seq
+                     (Assign 4 (Op And [Op Add [Var 2; Const 1]; Const 255]))
+                     Skip) Skip)
+               (Seq (Assign 6 (Var 4)) (Seq (Return 0 [6]) Skip))))))]
+⊢ compile_prog ARMv8 [bump8_pan_decl] = []

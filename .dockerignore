@@ -1,0 +1,29 @@
+# The container needs the verifier, theorem and example sources, and the pins.
+# Limit the build context to these inputs even if a native toolchain shares it.
+**
+!Dockerfile
+!Makefile
+!third_party/
+!third_party/upstream.lock
+!scripts/
+!scripts/bootstrap.sh
+!scripts/verify.py
+!scripts/pancake.holmake
+!src/
+!src/Holmakefile
+!src/*.sml
+!theories/
+!theories/Holmakefile
+!theories/*Script.sml
+!examples/
+!examples/Holmakefile
+!examples/*Script.sml
+!examples/certificates.txt
+!examples/backend/
+!examples/backend/expected.txt
+!examples/backend/Holmakefile
+!examples/backend/*Script.sml
+!tests/
+!tests/Holmakefile
+!tests/*Script.sml
+!tests/*.py

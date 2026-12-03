@@ -1,0 +1,13 @@
+cff-version: 1.2.0
+message: "Please cite the exact version and source revision used in your experiment."
+title: "HOL2Pan"
+type: software
+authors:
+  - name: "HOL2Pan contributors"
+version: "0.1.0-rc.1"
+abstract: "A proof-producing translator for a bounded fragment of HOL4 functions into Pancake abstract syntax, with per-function semantic and clock-bound certificates."
+keywords:
+  - HOL4
+  - Pancake
+  - proof-producing synthesis
+  - verified compilation
