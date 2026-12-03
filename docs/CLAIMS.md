@@ -43,6 +43,35 @@ Run `make verify` for the mechanical seven-term comparison in [releaseAuditScrip
 
 The reviewer also built `packetHeaderTheory.uo` with the candidate translator (SHA-256 `af11720016980f74f95e330e8eaf5439cf79ed57239737c554c4b05ac2a043af`) and imported that theory in a separate HOL process. The full expected caller theorem matched with `Term.aconv`. Replacing the certified helper body with its same-named constant from the other theory failed the comparison. The shipped consumer repeats both checks. [Exact caller goal and negative control](../tests/releaseAuditScript.sml)
 
+### Independent compiler check
+
+A second reviewer reproved `releaseBackend$entry_returns_bump8` from its definition with a fresh invocation of HOL. The reviewer evaluated the public compiler on the exact installed declarations, compared the full result with `byte_program_to_word`, and obtained function IDs 70, 71 and 72. Deleting the entry gave the empty list. The independently printed transcript was 796 bytes with SHA-256 `2c505912063d11cb7e2add6a9c24588bcaf7687a516af91f9cbd30f0095e530a`. Run `make backend` and `cmp build/backend.txt examples/backend/expected.txt`. [Proof and compiler expressions](../examples/backend/releaseBackendScript.sml)
+
+The prepared native import of `releaseBackend` had 309 ancestor theories including the root and 35,853 exported theorem and definition entries. Inspection found the four documented HOL axioms, zero unexpected oracle tags and zero direct axiom tags on those exported entries. To repeat the database inspection, prepare the native dependencies including `pan_to_word`. The following Linux commands retain the local objects for interactive inspection. Use `gtimeout` on macOS. The last command starts HOL and reads the backend Holmakefile.
+
+```sh
+(cd theories && timeout 3600 Holmake --qof -j 1 --no_prereqs --no_preexecs --no-cache hol2panArenaTheory.uo)
+(cd src && timeout 900 Holmake --qof -j 1 --no_prereqs --no_preexecs --no-cache hol2panTransLib.uo)
+(cd examples && timeout 900 Holmake --qof -j 1 --no_prereqs --no_preexecs --no-cache packetHeaderTheory.uo)
+(cd examples/backend && timeout 900 Holmake --qof -j 1 --no_prereqs --no_preexecs --no-cache releaseBackendTheory.uo)
+(cd examples/backend && "$HOLDIR/bin/hol")
+```
+
+Enter these queries in that HOL session.
+
+```sml
+val _ = load "releaseBackendTheory";
+val roots = Lib.mk_set ("releaseBackend" :: Theory.ancestry "releaseBackend");
+val facts = List.concat (map (fn t => DB.theorems t @ DB.definitions t) roots);
+val counts = (length roots, length facts);
+val axioms = List.concat (map (fn t => map (fn (n,_) => t ^ "." ^ n) (DB.axioms t)) roots);
+val unexpected = List.filter (fn (_,th) =>
+    let val (oracles, direct) = Tag.dest_tag (Thm.tag th)
+    in not (null direct andalso List.all (fn s => s = "DISK_THM") oracles) end) facts;
+```
+
+Different upstream heaps can load different closures. A disk-import tag records how HOL loaded a fact. The fresh source build provides separate evidence for the provenance of those files.
+
 ## Predecessor inventory
 
 Historical source identifiers refer to HOL2Pan commit `7762c1bc652b4fe4d0f8fa8eb558508ec3f3e0ed`. These artifacts provide context for the compiler path. Their assembly shims, file gates, ELF files, cached theories, orchestration, and application sources are outside the candidate. A candidate clone does not need access to the predecessor. No candidate claim depends on its availability.
@@ -61,7 +90,7 @@ The predecessor contains two function generators. Version 1 accepts monomorphic 
 | `05_bounded_tx_arena` | v2 module generator, fixed table and bounded loop | `pan_txarenaKernel.{txarena_kernel_correct,txarena_kernel_nonvacuous}` |
 | `06_auth_frame_cell` | v2 module generator, application-specific frame processing | `pan_authcellKernel.{authcell_kernel_correct,authcell_kernel_nonvacuous}` |
 
-For each row, the source is `<directory>/hol4/<theory>Script.sml`. Each Linux program also has adjacent `*SpecScript.sml`, `*ProgScript.sml`, and `*CompileScript.sml` files. For an authorized checkout of that revision, use `git show 7762c1bc:examples/04_auto_clamp_guardrail/hol4/pan_autoclampKernelScript.sml` and substitute the other listed paths. To rerun its own binary verification, the predecessor command is `python3 scripts/iron_law.py --manifest examples/04_auto_clamp_guardrail/GATE.manifest` in its documented environment.
+For each row, the source is `<directory>/hol4/<theory>Script.sml`. Each Linux program also has adjacent `*SpecScript.sml`, `*ProgScript.sml`, and `*CompileScript.sml` files. For an authorized checkout of that revision, use `git show 7762c1bc:examples/04_auto_clamp_guardrail/hol4/pan_autoclampKernelScript.sml` and substitute the other listed paths. The comparisons and guest execution commands below identify the evidence independently of the predecessor’s release tooling.
 
 ### What these machine results mean
 
@@ -87,7 +116,7 @@ The reviewer independently decoded the compiler byte list and the 32-bit shim wo
 | Bounded table, Linux | 8864 | 440 | `50bc6c18b83f2cba8b937cf4cca6339ff14f4a8244cc8178b58490dc630a295e` |
 | Auth frame, Linux | 16372 | 440 | `88874d4d768d23c3c81ab745c5313e2fdb8386a2c4b3085606610972462c72c2` |
 
-For each row, use the predecessor manifest verification command above or compare the regions directly. Obtain the `<prefix>code_def` equation from the listed compile theory. Decode its `cv_type$to_list cv_type$to_word` applied to the concrete CV list. Read `pan_shim16_words_def`, `pan_shim64_words_def`, or `pan_baremetal_shim_words_def` as applicable and pack the words little-endian. For each virtual address, select the executable load segment containing the whole range and compare at file offset `p_offset + address − p_vaddr`. Use `shasum -a 256 <elf>` to identify the file used in that check.
+For each row, compare the two regions directly. Obtain the `<prefix>code_def` equation from the listed compile theory. Decode its `cv_type$to_list cv_type$to_word` applied to the concrete CV list. Read `pan_shim16_words_def`, `pan_shim64_words_def`, or `pan_baremetal_shim_words_def` as applicable and pack the words little-endian. For each virtual address, select the executable load segment containing the whole range and compare at file offset `p_offset + address − p_vaddr`. Use `shasum -a 256 <elf>` to identify the file used in that check.
 
 ### Execution evidence
 

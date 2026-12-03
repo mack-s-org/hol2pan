@@ -38,4 +38,6 @@ The verifier requires both Git checkouts at the revisions in `third_party/upstre
 
 The Git object IDs fix the source of the three prover/compiler dependencies. The Dockerfile pins the Ubuntu base image by digest. Ubuntu package repository contents, the host kernel, CPU, Git, linker, compiler and container tooling remain environmental inputs. Semantic outputs should agree across clean runs. Timing samples and generated heap bytes can differ.
 
+On an existing native installation the Git check establishes the identity of the tracked HOL4 and CakeML source. It does not authenticate the prover executable, Poly/ML runtime, kernel configuration, saved upstream heaps or untracked local files. The container recipe builds Poly/ML from its pin and requests the standard HOL kernel explicitly. Use a clean build for claims about tool provenance.
+
 During upstream setup, CakeML tool discovery can scan the HOL4 ARM example directory. Its pinned `.hol_preexec` can fetch `HOL-Theorem-Prover/armv8.6-asl-snapshot` at `9f9bb9a9e6a133876152124ce3c30993a61fa7c9` and adjust generated documentation settings. The standalone proof replay disables these discovery hooks. The example theorem concludes a Pancake return over the model.

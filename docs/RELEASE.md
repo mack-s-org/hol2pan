@@ -2,6 +2,34 @@
 
 **Hold public distribution.** This is a local, source-only candidate for technical and ownership review. The proposed public tag is v0.1.0. The archive contains the per-function HOL4 translator, its proof rules, and a worked compiler-stage example. The historical ELF programs have separate evidence and licensing scope.
 
+## What this candidate establishes
+
+| Question | Finding |
+|---|---|
+| What does HOL2Pan contribute? | It supplies 64-bit Pancake value encoders for the supported HOL types, synthesis rules for expressions, statements, calls and finite loops, and an SML translator that derives a return theorem with a sufficient semantic clock bound. The extraction adds an exact source/body check, a declaration lookup theorem, independent statement checks and reproducible examples. |
+| What is the primary guarantee? | If the caller binds the encoded inputs, installs the required helper entries and supplies enough clock, the generated Pancake **body terminates** with the encoding of the named HOL function's result. Its final state preserves the fields in `same_non_locals`. The theorem identifies the target body constant. The declaration theorem identifies that same body in the function table. |
+| Which guarantees come from upstream? | HOL4 provides the logic, kernel, words and proof infrastructure. CakeML supplies Pancake syntax, semantics and compiler definitions, together with conditional whole-program compiler theorems. Existing HOL-to-ML synthesis and HOL-to-assembly systems establish relevant prior art. No priority claim is required. |
+| How far does the packaged compiler example go? | The two-declaration Pancake entry returns the encoded byte zero. Evaluating the public ARMv8-configured Pancake-to-wordLang pass gives three concrete functions. The package has no wordLang execution theorem for that result and supplies no machine executable. |
+| What was run on a processor? | Historical ARM64 ELF files have separate model and file-identity evidence. The review observed a historical Linux ARM64 executable in a guest, and a historical EL1 program under software emulation and ARM64 hardware virtualization. Physical-board startup and UART behavior remain untested. |
+| What does a user still trust? | The foundational HOL axioms, kernel, loaded theories, Poly/ML and host integrity. The selected HOL equation must express the intended requirement. Hardware claims would additionally require appropriate machine models, installation, resource and environment evidence. Physical timing, arbitrary recursion, pointer aliasing and a guarantee that the SML translator always finishes remain outside the per-function contract. |
+
+The [formal contract](CONTRACT.md) gives the central rule and a generated theorem. The [claim-to-evidence matrix](CLAIMS.md) identifies source symbols, commands and premises. The [technical report](REPORT.md) describes the algorithm, termination, measurements and limitations. The [prior-art review](RELATED_WORK.md) credits the upstream methods and implementations.
+
+## Source and intellectual property
+
+The source history starts with selected content from HOL2Pan development commit `7762c1bc652b4fe4d0f8fa8eb558508ec3f3e0ed`. The extraction keeps the four supporting proof theories and the v2 function translator. File hashes preserve the connection to the originals. The repository has an independent history and a local verifier. The artifact contains no historical Git objects, binaries, proprietary verification or deployment services, or agent dependency. [Extraction and dependency closure](PROVENANCE.md)
+
+Retain BSD-3-Clause if the rightsholders approve. It continues the predecessor's terms. The license file preserves its existing notice and the dependency inventory carries the upstream notices. Git authorship cannot resolve employer, contractor, or contributor rights. An authorized owner must clear the scope, license and archive digest and designate a monitored disclosure route before publication. [License comparison and IP audit](LICENSING.md) · [Upstream notices](../third_party/README.md) · [Disclosure](../SECURITY.md)
+
+| Repository location | Contents |
+|---|---|
+| `src/`, `theories/` | Translator, representation checks and four HOL proof theories |
+| `examples/`, `tests/` | Source definitions, generated theorem transcripts, compiler example, wrong translations and their rejection checks |
+| `scripts/`, `third_party/` | Source bootstrap, replay, packaging, dependency pins and notices |
+| `benchmarks/`, `docs/` | Reproducible measurements, raw data, formal contract, primary sources and release review |
+| `.github/workflows/`, `Dockerfile`, `Makefile` | Fresh-environment verification and local entry points |
+| Root metadata | License and notice, citation, contribution and security policies, and version history |
+
 ## Gate record
 
 | Gate | Verdict | Evidence and decision boundary |
@@ -20,6 +48,8 @@
 ## Local reproduction and packaging
 
 Run `make verify` for the core, `make demo` to print the examples, and `make backend` for the compiler-stage example. Use `python3 tests/mutate_translation.py` for the separate broken producer. Compare the printed transcript with `examples/certificates.txt`. A clone with a committed tree can generate its source archive with `python3 scripts/source_archive.py`. The output is stored under `build/`. Its prefix is `hol2pan-0.1.0-rc.1/`. The script reads committed Git blobs, uses fixed tar metadata and zeros the gzip timestamp. Its output includes the source commit and SHA-256. For bitwise comparison use the same Python/zlib toolchain.
+
+The GitHub Actions workflow is prepared for a fresh hosted runner. No hosted job, external push or publication was requested or performed. Physical-board execution and throughput measurements of a new release binary have no recorded exit codes. The [measurement log](../benchmarks/README.md) records timings from actual runs and identifies the source used. The private final review receipt beside the archive supplies the source commit, archive digest and package checks.
 
 ## Draft announcement for the formal methods community
 

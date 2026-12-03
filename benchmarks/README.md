@@ -29,3 +29,18 @@ Two independent runs on Darwin ARM64 used the pinned HOL and CakeML checkouts an
 In the stock run, increasing the loop count from 4 to 16 changed the body term size from 1,391 to 1,395 and the clock bound from 5 to 17. Direct model evaluation on input 2 took 230,886 μs and 739,154 μs respectively. Pancake retains the loop; the HOL syntax encoding of the numeral accounts for a difference in term size. Two points cannot establish asymptotic verification cost.
 
 The two native sample files were collected during development. The candidate then clarified wording in proof-source comments and added a diagnostic for an out-of-range shift. The definitions and proof text of the four supporting theories are preserved. Use a fresh replay for measurements of the final tree.
+
+## Frozen candidate replay
+
+The measured native replay used a clean clone at `981f3901b0c607f6ebe0d57d1b6e0cc6a6c9fdf9`, the pinned upstream checkouts and the stock HOL setup. The host was an Apple M1 Pro with 10 CPU cores, 16 GiB of RAM and macOS 27.0.1. Python was 3.10.11 and Poly/ML was 5.9.2. A separate Linux toolchain build ran concurrently. The run used `python3 benchmarks/measure.py --backend` with a new output directory. It exited 0 after 958.675 seconds. It rebuilt all four project theories, both example theories, the audit and the optional compiler example.
+
+| Native result | Measurement |
+|---|---:|
+| Four supporting theory replays | 601.807 s |
+| Scalar and packet example replays | 175.453 s |
+| Independent contract and rejection checks | 75.637 s |
+| Optional compiler example | 99.148 s |
+| Byte increment, translation including its proof | 29,699 μs |
+| Byte increment, direct evaluator proof on input 255 | 9,119 μs |
+
+The project stage times include Holmake startup and linking. The [stage log](data/native-rc-stages.json) includes the translator build. The [per-function samples](data/native-rc.csv) record separate structural checks, body size, clock and evaluator time. All three proof transcripts matched the checked-in text byte for byte. The example audit enumerated [127 logical ancestors, including the packet root](data/packet-ancestry.txt). To verify the exact proof inputs against the source tree, run `sha256sum -c benchmarks/data/proof-inputs.sha256` at the repository root or use `shasum -a 256 -c` on macOS. [Input hashes](data/proof-inputs.sha256)
