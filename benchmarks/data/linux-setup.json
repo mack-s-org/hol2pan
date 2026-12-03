@@ -1,0 +1,30 @@
+{
+  "source_commit": "981f3901b0c607f6ebe0d57d1b6e0cc6a6c9fdf9",
+  "source_archive_sha256": "d9b3b794d2eae207cfb8aff90e68dbf8058ebaca7971c1baff71643b4fe2823d",
+  "base_image": "ubuntu:24.04@sha256:168a88cc61bdd95c8f871e3903d4e0a525e340c2b28a70dadd6d1503ecc7c391",
+  "jobs": 4,
+  "bootstrap_log": {
+    "opened_utc_from_birthtime": "2026-12-03T17:59:27+00:00",
+    "last_write_utc": "2026-12-03T19:42:27+00:00",
+    "observed_seconds": 6179.76,
+    "sha256": "b73319d2b08d67cd77bad1e1052bfce9065d12ba2088ef50311c40529d0622c8"
+  },
+  "frozen_image_build_log": {
+    "opened_utc_from_birthtime": "2026-12-03T21:48:30+00:00",
+    "last_write_utc": "2026-12-03T21:49:16+00:00",
+    "observed_seconds": 45.598,
+    "sha256": "1cff6d121572e24d8f709974d861a0925baf65cd066de29eddd3d80d10071b0e"
+  },
+  "image": "sha256:50bcfb48bc354fde4fef472c541a9b756c10ff188cc621d3e9be4b6db3f9165f arm64 linux 2026-12-03T21:49:16.414728839Z",
+  "package_count": 187,
+  "packages_file_sha256": "9486ab16ab14bbc104e0640e4f56b23b13ad7d64e7ca5cacb717f68ddb7b915f",
+  "git_pins": {
+    "HOL4": "9783a49979c94c401ff8c0e51b2eefae7ea95ae3",
+    "CakeML": "cd9155694c16831373ab695a670794f23282ed62",
+    "Poly/ML": "4557554077078decce4ce5f90da00a713cfc32e4"
+  },
+  "tracked_sources": [
+    "HOL_TRACKED_CLEAN",
+    "CAKEML_TRACKED_CLEAN"
+  ]
+}

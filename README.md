@@ -32,6 +32,8 @@ docker run --rm --network=none hol2pan-review make demo
 
 Inspect the [complete theorem transcript](examples/certificates.txt), [installation procedure](docs/INSTALL.md) and [example guide](examples/README.md).
 
+The private review reproduced the three example transcripts byte for byte on macOS ARM64 and in an offline Ubuntu ARM64 container. The Linux proof replay took 199 seconds after building the pinned toolchain from source. [Measurements and environment](benchmarks/README.md) · [Release gates](docs/RELEASE.md)
+
 ## What the proof covers
 
 For sufficient clock, correctly encoded locals and any required helper code, the generated body returns the source function's encoded result. Each theorem gives a concrete upper bound on semantic ticks. Conditional termination in this model is stronger than a statement about values returned *if* the program terminates. The bound gives no physical timing estimate. The central inference rule is `hol2panCore$prog_return_body`. Its statement, the actual per-example theorems, and the proof obligations have separate records. [Formal contract](docs/CONTRACT.md) · [Claim-to-evidence matrix](docs/CLAIMS.md)

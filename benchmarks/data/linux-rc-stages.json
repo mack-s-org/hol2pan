@@ -1,0 +1,27 @@
+[
+  {
+    "stage": "theories",
+    "target": "hol2panArenaTheory.uo",
+    "elapsed_seconds": 114.85660176000002
+  },
+  {
+    "stage": "src",
+    "target": "hol2panTransLib.uo",
+    "elapsed_seconds": 0.42530349999998407
+  },
+  {
+    "stage": "examples",
+    "target": "packetHeaderTheory.uo",
+    "elapsed_seconds": 45.20263414599998
+  },
+  {
+    "stage": "tests",
+    "target": "releaseAuditTheory.uo",
+    "elapsed_seconds": 20.12751671799998
+  },
+  {
+    "stage": "examples/backend",
+    "target": "releaseBackendTheory.uo",
+    "elapsed_seconds": 18.508928923999974
+  }
+]

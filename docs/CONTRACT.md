@@ -82,6 +82,8 @@ The VLAN field example constructs a state that satisfies a nonempty helper table
 
 Dynamic lists, options, closures as runtime values, symbolic runtime natural numbers, general recursion, polymorphic values and recursive or payload-bearing sums are outside the fragment. Shifts with variable counts, division, arbitrary memory access, and user-defined effects have no translation rule. A failure during screening or proof construction yields no successful result for that request. The unsupported class can affect the exception used. The SML interface is experimental.
 
+Poly/ML reports non-exhaustive list patterns in the inherited lowering code. Those matches rely on the arity of an already recognized HOL constant. A failed invariant may surface as an ML exception during construction. Clients should treat any failed call as a failed translation. A successful export requires the checked theorem and declaration for the requested function.
+
 The pure return theorem preserves the *final* Pancake memory and FFI fields. It describes value structures, not a byte layout for source records, a pointer aliasing discipline, or memory-mapped hardware. The separate `frame64_encode_decode` theorem in the loop theory has a 64-byte length premise. Its list-level codec lemmas alone do not translate a user program over dynamic lists. [Core definitions](../theories/hol2panCoreScript.sml) · [Word and recursion proofs](../theories/hol2panV2CoreScript.sml) · [Loop and codec proofs](../theories/hol2panLoopScript.sml) · [Fixed data structures](../theories/hol2panArenaScript.sml)
 
 ## Trust and compiler boundary
