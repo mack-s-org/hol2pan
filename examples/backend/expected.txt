@@ -3,6 +3,14 @@
   Function
     <|name := «main»; inline := F; export := F; params := [];
       body := TailCall «bump8» [Const 255]; return := One|>
+⊢ ∀s k.
+    entry_result s k =
+    case
+      evaluate_decls (s with <|code := FEMPTY; structs := []; clock := k|>)
+        byte_program
+    of
+      NONE => NONE
+    | SOME t => FST (evaluate (TailCall «main» [],t))
 ⊢ ∀s. entry_result s 3 = SOME (Return (w8_v (bump8 255w)))
 ⊢ compile_prog ARMv8 byte_program =
   [(70,1,Seq Skip (Seq (Call NONE (SOME 71) [0] NONE) Skip));

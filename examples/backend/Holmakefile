@@ -1,2 +1,2 @@
 include ../../scripts/pancake.holmake
-INCLUDES = .. ../../theories ../../src $(CAKEMLDIR)/compiler/backend $(PAN_INCLUDES)
+INCLUDES = ../../tests .. ../../theories ../../src $(CAKEMLDIR)/compiler/backend $(PAN_INCLUDES)

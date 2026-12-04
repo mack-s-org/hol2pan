@@ -2,7 +2,7 @@
 
 HOL2Pan translates a bounded fragment of HOL4 functions into Pancake abstract syntax. For each successful translation it builds a HOL theorem that names the input function and the generated body. This lets a reviewer check which mathematical function a particular imperative program implements.
 
-**0.1.0-rc.1 is a private source candidate.** Its proposed public version is v0.1.0. Ownership and publication approval are open.
+**0.1.0-rc.2 is a private source candidate.** Its proposed public version is v0.1.0. Ownership and publication approval are open.
 
 ## A byte increment
 
@@ -32,7 +32,7 @@ docker run --rm --network=none hol2pan-review make demo
 
 Inspect the [complete theorem transcript](examples/certificates.txt), [installation procedure](docs/INSTALL.md) and [example guide](examples/README.md).
 
-The private review reproduced the three example transcripts byte for byte on macOS ARM64 and in an offline Ubuntu ARM64 container. The Linux proof replay took 199 seconds after building the pinned toolchain from source. [Measurements and environment](benchmarks/README.md) · [Release gates](docs/RELEASE.md)
+The RC1 private review reproduced the three example transcripts byte for byte on macOS ARM64 and in an offline Ubuntu ARM64 container. The Linux proof replay took 199 seconds after building the pinned toolchain from source. [Measurements and environment](benchmarks/README.md) · [Release gates](docs/RELEASE.md)
 
 ## What the proof covers
 

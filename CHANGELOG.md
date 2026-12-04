@@ -1,5 +1,11 @@
 # Changes
 
+## 0.1.0-rc.2 — private release candidate
+
+- Check typed helper identity and cross-theory declaration sets. Accept reordered equation quantifiers and diagnose unsupported zero-argument helper calls.
+- Audit the exported core and optional backend closures. Include the evaluator binding in the backend transcript.
+- Package an explicit release tag and compare every archive member with its Git blob and mode before replay.
+
 ## 0.1.0-rc.1 — private release candidate
 
 - Extract the v2 function translator and its four supporting proof theories.

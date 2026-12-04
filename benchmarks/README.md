@@ -43,7 +43,7 @@ The measured native replay used a clean clone at `981f3901b0c607f6ebe0d57d1b6e0c
 | Byte increment, translation including its proof | 29,699 μs |
 | Byte increment, direct evaluator proof on input 255 | 9,119 μs |
 
-The project stage times include Holmake startup and linking. The [stage log](data/native-rc-stages.json) includes the translator build. The [per-function samples](data/native-rc.csv) record separate structural checks, body size, clock and evaluator time. All three proof transcripts matched the checked-in text byte for byte. The example audit enumerated [127 logical ancestors, including the packet root](data/packet-ancestry.txt). To verify the exact proof inputs against the source tree, run `sha256sum -c benchmarks/data/proof-inputs.sha256` at the repository root or use `shasum -a 256 -c` on macOS. [Input hashes](data/proof-inputs.sha256)
+The project stage times include Holmake startup and linking. The [stage log](data/native-rc-stages.json) includes the translator build. The [per-function samples](data/native-rc.csv) record separate structural checks, body size, clock and evaluator time. All three proof transcripts matched the checked-in text byte for byte. The example audit enumerated [127 logical ancestors, including the packet root](data/packet-ancestry.txt). To verify the exact proof inputs against the source tree, run `sha256sum -c benchmarks/data/proof-inputs.sha256` at the RC1 repository root or use `shasum -a 256 -c` on macOS. [Input hashes](data/proof-inputs.sha256)
 
 ## Linux toolchain from source
 

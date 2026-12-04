@@ -11,7 +11,25 @@ jobs:
         with:
           persist-credentials: false
       - run: python3 tests/toolchain_inputs.py
-      - run: docker build --progress=plain --build-arg JOBS=2 -t hol2pan-verify .
+      - run: python3 tests/test_source_archive.py
+      - name: Package the checked-out revision and extract the verified archive
+        run: |
+          repo="$GITHUB_WORKSPACE"
+          if [ "$GITHUB_REF_TYPE" = tag ]; then
+            tag="$GITHUB_REF_NAME"
+          else
+            repo="$RUNNER_TEMP/hol2pan-tag-test"
+            git init -q "$repo"
+            git -C "$repo" fetch --quiet --no-tags --depth=1 "$GITHUB_WORKSPACE" "$GITHUB_SHA"
+            git -C "$repo" checkout --quiet --detach FETCH_HEAD
+            tag="v$(sed -n 's/^version: "\(.*\)"$/\1/p' "$repo/CITATION.cff")"
+            git -C "$repo" tag "$tag" HEAD
+          fi
+          test "$(git -C "$repo" rev-parse "refs/tags/$tag^{commit}")" = "$GITHUB_SHA"
+          python3 "$repo/scripts/source_archive.py" --tag "$tag" --out "$RUNNER_TEMP/source.tar.gz"
+          mkdir "$RUNNER_TEMP/source"
+          tar -xzf "$RUNNER_TEMP/source.tar.gz" --strip-components=1 -C "$RUNNER_TEMP/source"
+      - run: docker build --progress=plain --build-arg JOBS=2 -t hol2pan-verify "$RUNNER_TEMP/source"
       - run: |
           docker run --rm --network=none hol2pan-verify sh -ec '
             python3 scripts/verify.py --demo --backend

@@ -44,6 +44,6 @@ diff -u examples/backend/expected.txt build/backend.txt
 Upstream `pan_to_wordProof$state_rel_imp_semantics` relates the source and
 wordLang whole-program observations. Its premises cover the code table,
 word width, entry state, FFI, memory, shapes, heap and initial locals, and
-successful Pancake semantics. The example computes the compiler output and
+the condition `semantics_decls s start pan_code ≠ Fail`. That condition allows divergence. The example computes the compiler output and
 runs the Pancake entry. It leaves the wordLang machine-state correspondence
 and later code-generation and installation premises open. [Upstream semantic theorem](https://github.com/CakeML/cakeml/blob/cd9155694c16831373ab695a670794f23282ed62/pancake/proofs/pan_to_wordProofScript.sml#L528)

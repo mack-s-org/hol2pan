@@ -4,7 +4,7 @@ title: "HOL2Pan"
 type: software
 authors:
   - name: "HOL2Pan contributors"
-version: "0.1.0-rc.1"
+version: "0.1.0-rc.2"
 abstract: "A proof-producing translator for a bounded fragment of HOL4 functions into Pancake abstract syntax, with per-function semantic and clock-bound certificates."
 keywords:
   - HOL4

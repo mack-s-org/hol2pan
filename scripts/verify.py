@@ -19,9 +19,9 @@ STAGES = (
                                          'hol2panV2CoreScript.sml', 'hol2panArenaScript.sml')),
     ('src', 'hol2panTransLib.uo', ('hol2panCheck.sml', 'hol2panTransLib.sml')),
     ('examples', 'packetHeaderTheory.uo', ('releaseExamplesScript.sml', 'packetHeaderScript.sml')),
-    ('tests', 'releaseAuditTheory.uo', ('releaseAuditScript.sml',)),
+    ('tests', 'finalAuditTheory.uo', ('releaseAuditScript.sml', 'closureAuditLib.sml', 'finalAuditScript.sml')),
 )
-BACKEND = ('examples/backend', 'releaseBackendTheory.uo', ('releaseBackendScript.sml',))
+BACKEND = ('examples/backend', 'finalBackendAuditTheory.uo', ('releaseBackendScript.sml', 'finalBackendAuditScript.sml'))
 
 
 def require_checkout(name, pin):
@@ -35,6 +35,15 @@ def require_checkout(name, pin):
         raise ValueError(f'{name} has revision {revision}, expected {pin}.')
     subprocess.run(git + ['diff', '--quiet', 'HEAD', '--'], check=True)
     return directory
+
+
+def check_audit_roots(ancestry, backend):
+    required = {'releaseAudit', 'packetHeader'}
+    if backend:
+        required.add('releaseBackend')
+    missing = required.difference(ancestry.splitlines())
+    if missing:
+        raise ValueError('Missing audited proof roots: ' + ', '.join(sorted(missing)))
 
 
 def replay(demo, backend, build):
@@ -86,6 +95,7 @@ def replay(demo, backend, build):
             stages.append({'stage': directory, 'target': target, 'elapsed_seconds': time.monotonic() - start})
             if not (work / '.hol' / 'objs' / target).is_file():
                 raise ValueError(f'Holmake exited without building {target}')
+        check_audit_roots(ancestry.read_text(), backend)
         report = output.read_text()
         if not report.strip():
             raise ValueError('Example replay produced an empty demonstration.')

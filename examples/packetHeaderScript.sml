@@ -14,6 +14,11 @@ End
 val helper = hol2panTransLib.translate_def releaseExamplesTheory.read_be16_def;
 val caller = hol2panTransLib.translate_def vlan_identifier_def;
 
+fun certificate (r : hol2panTransLib.trans_result) = (#entry_thm r, #wcet_thm r);
+val _ = hol2panTransLib.linked_declarations (map certificate [helper, caller]);
+val _ = (hol2panTransLib.linked_declarations [certificate caller]; raise Fail "accepted missing decoder")
+        handle hol2panTransLib.Hol2PanReject "hol2panTransLib rejected input: missing Pancake helper: read_be16" => ();
+
 Definition vlan_state_def:
   vlan_state hi lo (s:(64,'ffi) panSem$state) =
     s with <| clock := 3;

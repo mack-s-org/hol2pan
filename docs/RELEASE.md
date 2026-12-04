@@ -1,4 +1,12 @@
-# Release review for 0.1.0-rc.1
+# Release review for 0.1.0-rc.2
+
+Public distribution remains on hold pending rights and license approval, a monitored disclosure route, and owner approval for the final digest.
+
+RC2 repairs helper linking, final proof audits, and tagged packaging. Run `python3 scripts/source_archive.py --tag v0.1.0-rc.2` from the project checkout. The packager verifies the archive against the complete tagged tree. CI extracts that archive before building and replaying the proofs.
+
+## Historical review for 0.1.0-rc.1
+
+The table below records the initial RC1 assessment. A later internal review found incompatible helper specializations, an empty-archive packaging case, and documentation and backend audit gaps. It marked G4 and G6 failed and retained the publication hold. RC1 measurements and gate verdicts apply only to RC1.
 
 **Hold public distribution.** This is a local, source-only candidate for technical and ownership review. The proposed public tag is v0.1.0. The archive contains the per-function HOL4 translator, its proof rules, and a worked compiler-stage example. The historical ELF programs have separate evidence and licensing scope.
 

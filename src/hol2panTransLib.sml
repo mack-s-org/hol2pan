@@ -380,10 +380,10 @@ type helper_entry = {
 val helper_registry : helper_entry list ref = ref [];
 
 fun register_helper (e : helper_entry) =
-  helper_registry := e :: List.filter (fn x => not (same_const (#hol_const x) (#hol_const e))) (!helper_registry);
+  helper_registry := e :: List.filter (fn x => not (aconv (#hol_const x) (#hol_const e))) (!helper_registry);
 
 fun lookup_helper c =
-  List.find (fn e => same_const (#hol_const e) c) (!helper_registry);
+  List.find (fn e => aconv (#hol_const e) c) (!helper_registry);
 
 fun is_registered_helper c = Option.isSome (lookup_helper c);
 
@@ -395,7 +395,7 @@ type tailrec_entry = {
 val tailrec_registry : tailrec_entry list ref = ref [];
 
 fun lookup_tailrec c =
-  List.find (fn e => same_const (#hol_const e) c) (!tailrec_registry);
+  List.find (fn e => aconv (#hol_const e) c) (!tailrec_registry);
 
 fun is_registered_tailrec c = Option.isSome (lookup_tailrec c);
 
@@ -464,6 +464,8 @@ fun check_v2_term allow_arena bound tm =
     else reject ("word literal of unsupported width (" ^ ty_str (type_of tm) ^ "): " ^ tm_str tm)
   else if aconv tm T orelse aconv tm F then ()
   else if is_const tm andalso is_enum_ctor tm then ()
+  else if is_const tm andalso is_registered_helper tm then
+    reject ("zero-argument helper calls are unsupported: " ^ tm_str tm)
   else if boolSyntax.is_let tm then
     let
       val (f, arg) = boolSyntax.dest_let tm
@@ -1748,6 +1750,44 @@ fun collect_code_deps s_tm hyps =
       else NONE
   in List.mapPartial extract hyps end;
 
+fun check_code_entry entries (name : string, value) =
+  case List.find (fn (key, _) => key = name) entries of
+    NONE => reject ("missing Pancake helper: " ^ name)
+  | SOME (_, other) => if aconv value other then ()
+                       else reject ("conflicting Pancake entry: " ^ name);
+
+(* Use the two exported theorems so callers can link across HOL sessions.
+   The caller still proves installation for its chosen initial state. *)
+fun linked_declarations certificates =
+  let
+    fun single [item] = item
+      | single _ = reject "expected one generated declaration"
+    fun inspect (entry_th, wcet_th) =
+      let
+        val (declarations, entries) = dest_eq (concl entry_th)
+        val decl = single (fst (listSyntax.dest_list (rand declarations)))
+        val item = single (fst (listSyntax.dest_list entries))
+        val (key, value) = pairSyntax.dest_pair item
+        val (_, statement) = strip_forall (concl wcet_th)
+        val (_, post) = dest_exists (snd (dest_imp statement))
+        val eval_call = lhs (hd (strip_conj post))
+        val (certified_body, initial_state) = pairSyntax.dest_pair (rand eval_call)
+        val declared_body = fst (pairSyntax.dest_pair (snd (pairSyntax.dest_pair value)))
+        val _ = if null (hyp entry_th) andalso null (hyp wcet_th) andalso
+                   is_thy_const "panLang" "functions" (rator declarations) andalso
+                   is_thy_const "panSem" "evaluate" (rator eval_call) andalso
+                   aconv certified_body declared_body then ()
+                else reject "entry and certificate must identify the same generated body"
+        val requirements = collect_code_deps initial_state (strip_conj (fst (dest_imp statement)))
+      in (decl, (stringSyntax.fromHOLstring (rand key), optionSyntax.mk_some value),
+          map (fn (name, value, _) => (name, value)) requirements) end
+    val items = map inspect certificates
+    val installed = map #2 items
+    val check = check_code_entry installed
+    val _ = List.app check installed
+    val _ = List.app (List.app check o #3) items
+  in map #1 items end;
+
 fun fresh_typed_var used_names base ty =
   let fun go n =
         let val nm = if n = 0 then base else base ^ Int.toString n in
@@ -1763,7 +1803,7 @@ fun translate_def (def_thm : thm) : trans_result =
     val _ = if null (hyp def_thm) andalso HOLset.numItems (FVL params empty_tmset) = length params then ()
             else reject "expected a closed equation with distinct parameters"
     val _ = if List.exists (fn h => #pan_name h = fn_name andalso
-                              not (same_const (#hol_const h) f_const)) (!helper_registry)
+                              not (aconv (#hol_const h) f_const)) (!helper_registry)
             then reject ("ambiguous Pancake function name: " ^ fn_name) else ()
     val _ = reset_fresh ()
     val norm_eq = norm_term_v2 rhs_tm
@@ -1815,7 +1855,8 @@ fun translate_def (def_thm : thm) : trans_result =
     val th_ret0 = MATCH_MP hol2panCoreTheory.prog_return_body
       (LIST_CONJ [#no_named_thm ret_info, ret_sh_th, #size_le_thm ret_info, th_body_gen, ASSUME clk_hyp])
 
-    val app_eq = TRANS (SYM norm_eq) (SYM (ISPECL params def_thm))
+    val (binders, _) = strip_forall (concl def_thm)
+    val app_eq = TRANS (SYM norm_eq) (SYM (SPECL binders def_thm))
     (* Fold the source call only inside the returned value. Identity functions
        and constants can occur elsewhere in the state and the generated AST. *)
     val result_conv = RAND_CONV (RAND_CONV (RAND_CONV (REWR_CONV app_eq)))
@@ -1872,6 +1913,8 @@ fun translate_def (def_thm : thm) : trans_result =
             val info = List.nth (param_infos, i)
         in mk_flookup_local s_var nm (mk_comb (#to_val_tm info, v)) end)
     val code_dep_triples = collect_code_deps s_var (hyp th_with_const)
+    val code_deps = map (fn (name, value, _) => (name, value)) code_dep_triples
+    val _ = List.app (check_code_entry code_deps) code_deps
     val code_hyps = map #3 code_dep_triples
     val all_ants = clk_hyp_num :: param_hyps @ code_hyps
     val ant_conj = list_mk_conj all_ants
@@ -1896,7 +1939,6 @@ fun translate_def (def_thm : thm) : trans_result =
             else reject ("certificate does not identify the emitted body and source: " ^ fn_name)
     val saved_thm = save_thm (fn_name ^ "_pan_wcet", wcet_thm)
 
-    val code_deps = map (fn (n, v, _) => (n, v)) code_dep_triples
     val _ = register_helper {
       hol_const = f_const, pan_name = fn_name,
       params_tm = params_list_tm, body_tm = body_const,
@@ -1960,7 +2002,7 @@ fun register_tailrec_def (def_thm : thm) : thm =
     val fn_nm = fst (dest_const f0)
     val saved = save_thm (fn_nm ^ "_eq_tailrec_while", eq_th)
     val _ = tailrec_registry := { hol_const = f0, eq_while = saved } ::
-              List.filter (fn e => not (same_const (#hol_const e) f0)) (!tailrec_registry)
+              List.filter (fn e => not (aconv (#hol_const e) f0)) (!tailrec_registry)
   in saved end;
 
 (* Translate a fuel-indexed tail-recursive definition directly at a fixed concrete fuel bound *)

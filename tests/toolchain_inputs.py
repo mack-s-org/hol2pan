@@ -9,7 +9,16 @@ import tempfile
 from unittest.mock import patch
 
 
-require_checkout = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'scripts/verify.py'))['require_checkout']
+driver = runpy.run_path(str(Path(__file__).resolve().parents[1] / 'scripts/verify.py'))
+require_checkout = driver['require_checkout']
+core_roots = 'packetHeader\nreleaseAudit\n'
+driver['check_audit_roots'](core_roots, False)
+try:
+    driver['check_audit_roots'](core_roots, True)
+except ValueError as error:
+    assert 'releaseBackend' in str(error)
+else:
+    raise AssertionError('Accepted a backend audit missing its final root')
 
 with tempfile.TemporaryDirectory() as tmp:
     repo = Path(tmp).resolve()

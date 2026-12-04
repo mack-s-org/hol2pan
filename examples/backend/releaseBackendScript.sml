@@ -63,7 +63,7 @@ val _ = case OS.Process.getEnv "HOL2PAN_BACKEND_OUT" of
     val out = TextIO.openOut path
     fun emit th = TextIO.output (out, Parse.thm_to_string th ^ "\n")
   in
-    List.app emit [byte_program_def, main_decl_def, entry_returns_bump8,
+    List.app emit [byte_program_def, main_decl_def, entry_result_def, entry_returns_bump8,
                    compilation, no_entry_no_functions];
     TextIO.closeOut out
   end;

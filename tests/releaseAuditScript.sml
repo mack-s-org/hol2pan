@@ -95,36 +95,48 @@ val _ = require "accepted ambiguous helper name" (rejected identity_word_def);
 val _ = require "accepted another source function"
   (not (matches expected releaseExamplesTheory.identity_word_pan_wcet));
 
-(* Inspect the actual theory database after importing the examples. *)
-val roots = "packetHeader" :: Theory.ancestry "packetHeader";
-val allowed = ["bool.BOOL_CASES_AX","bool.ETA_AX","bool.INFINITY_AX","bool.SELECT_AX"];
-val axioms = List.concat (map (fn thy =>
-  map (fn (nm,_) => thy ^ "." ^ nm) (DB.axioms thy)) roots);
-fun same_set xs ys =
-  List.all (fn x => List.exists (fn y => y = x) ys) xs andalso
-  List.all (fn y => List.exists (fn x => x = y) xs) ys;
-fun tags_ok (oracles, direct) =
-  null direct andalso List.all (fn tag => tag = "DISK_THM") oracles;
-val _ = require "unexpected ancestor axioms" (same_set axioms allowed);
-val _ = require "accepted additional axiom" (not (same_set ("extra" :: axioms) allowed));
-val _ = require "accepted extra proof tag" (not (tags_ok (["unapproved"], [])));
-val _ = require "accepted directly tagged axiom" (not (tags_ok ([], ["extra"])));
+(* The two theories generated separate decoder bodies under the same name. *)
+val foreign_decoder = (releaseExamplesTheory.read_be16_pan_entry,
+                       releaseExamplesTheory.read_be16_pan_wcet);
+val packet_decoder = (packetHeaderTheory.read_be16_pan_entry, packetHeaderTheory.read_be16_pan_wcet);
+val packet_caller = (packetHeaderTheory.vlan_identifier_pan_entry, packet_cert);
+val _ = hol2panTransLib.linked_declarations [packet_decoder, packet_caller];
+val _ = List.app (fn bundle =>
+  (hol2panTransLib.linked_declarations bundle; raise Fail "accepted conflicting decoder")
+  handle hol2panTransLib.Hol2PanReject "hol2panTransLib rejected input: conflicting Pancake entry: read_be16" => ())
+  [[foreign_decoder, packet_decoder], [foreign_decoder, packet_caller]];
 
-val owned = ["packetHeader","releaseExamples","hol2panCore","hol2panLoop","hol2panV2Core","hol2panArena"];
-fun check_theory thy =
-  List.app (fn (nm,th) =>
-    (require ("unexpected tag on " ^ thy ^ "." ^ nm) (tags_ok (Tag.dest_tag (Thm.tag th)));
-     if List.exists (fn t => t = thy) owned then
-       require ("open theorem " ^ thy ^ "." ^ nm) (null (hyp th))
-     else ())) (DB.theorems thy @ DB.definitions thy);
-val _ = List.app check_theory roots;
+val _ = (hol2panTransLib.linked_declarations [(#1 foreign_decoder, #2 packet_decoder)];
+         raise Fail "accepted mismatched certificate")
+        handle hol2panTransLib.Hol2PanReject
+          "hol2panTransLib rejected input: entry and certificate must identify the same generated body" => ();
 
-val _ = case OS.Process.getEnv "HOL2PAN_ANCESTRY_OUT" of NONE => ()
-  | SOME path => let val out = TextIO.openOut path in
-      List.app (fn name => TextIO.output (out, name ^ "\n"))
-        (Lib.sort (fn a => fn b => String.compare(a,b) = LESS) (Lib.mk_set roots));
-      TextIO.closeOut out
-    end;
+Definition typed_echo_def:
+  typed_echo (x:'a) = x
+End
+val echo_byte = INST_TYPE [“:'a” |-> “:word8”] typed_echo_def;
+val echo_pair = INST_TYPE [“:'a” |-> “:word8 # word8”] typed_echo_def;
+val _ = hol2panTransLib.translate_def echo_byte;
+val _ = (hol2panTransLib.translate_def echo_pair; raise Fail "accepted conflicting specialization")
+        handle hol2panTransLib.Hol2PanReject "hol2panTransLib rejected input: ambiguous Pancake function name: typed_echo" => ();
+
+Definition audit_bias_def:
+  audit_bias = (3w:word64)
+End
+Definition audit_uses_bias_def:
+  audit_uses_bias (x:word64) = x + audit_bias
+End
+val _ = hol2panTransLib.translate_def audit_bias_def;
+val _ = (hol2panTransLib.translate_def audit_uses_bias_def; raise Fail "accepted nullary helper")
+        handle hol2panTransLib.Hol2PanReject msg =>
+          require "wrong nullary helper diagnostic" (String.isSubstring "zero-argument helper" msg);
+
+Definition audit_difference_def:
+  audit_difference (x:word64) y = x - y
+End
+val diff_eq = SPEC_ALL audit_difference_def;
+val (_, diff_args) = strip_comb (lhs (concl diff_eq));
+val _ = hol2panTransLib.translate_def (GENL (rev diff_args) diff_eq);
 
 (* Reconstruct each complete public contract without translator metadata.
    Arguments, result encoders and bounds in this table are review inputs. *)

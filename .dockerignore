@@ -26,5 +26,5 @@
 !examples/backend/*Script.sml
 !tests/
 !tests/Holmakefile
-!tests/*Script.sml
+!tests/*.sml
 !tests/*.py
